@@ -162,6 +162,8 @@ class Client:
         reconnect: bool = True,
         reconnect_delay: float = 1.0,
         max_reconnect_delay: float = MAX_RECONNECT_DELAY,
+        auth_retries: int = 3,
+        restart_delay: float = 2.0,
     ) -> None:
         self.router = Router()
         self.push_name = push_name
@@ -177,6 +179,8 @@ class Client:
         self._reconnect = reconnect
         self._reconnect_delay = reconnect_delay
         self._max_reconnect_delay = max_reconnect_delay
+        self._auth_retries = auth_retries
+        self._restart_delay = restart_delay
 
         self._store: SessionStore | None = None
         self._stream: NodeStream | None = None
@@ -301,6 +305,8 @@ class Client:
                     store=self._store,
                     on_connected=self._serve_connected,
                     reauthenticate=False,
+                    auth_retries=self._auth_retries,
+                    restart_delay=self._restart_delay,
                 )
                 await self._session.run()
             except LoggedOutError as exc:

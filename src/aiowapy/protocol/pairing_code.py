@@ -70,6 +70,12 @@ def generate_pairing_code(random_bytes: bytes | None = None) -> str:
     return encode_crockford(raw)[:PAIRING_CODE_LEN]
 
 
+def format_pairing_code(code: str) -> str:
+    """`XXXX-XXXX`, the form WhatsApp's screen asks the user to type."""
+    validated = validate_pairing_code(code.replace("-", ""))
+    return f"{validated[:4]}-{validated[4:]}"
+
+
 def validate_pairing_code(code: str) -> str:
     if len(code) != PAIRING_CODE_LEN:
         raise PairingCodeError(f"a pairing code is {PAIRING_CODE_LEN} characters")
@@ -142,7 +148,8 @@ def build_companion_hello(
                         attrs={},
                         content=platform_display.encode(),
                     ),
-                    Node(tag="link_code_pairing_nonce", attrs={}, content=b"0"),
+                    # whatsmeow sends a single zero byte, not the ASCII digit.
+                    Node(tag="link_code_pairing_nonce", attrs={}, content=b"\x00"),
                 ],
             )
         ],

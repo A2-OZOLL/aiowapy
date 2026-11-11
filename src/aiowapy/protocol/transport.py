@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 import websockets
 
@@ -73,7 +73,10 @@ class WhatsAppTransport:
         self,
         url: str = DEFAULT_URL,
         *,
-        proxy: str | None = None,
+        # Proxy URL, True to read it from the environment, False to connect directly.
+        # None (the default) means "use the environment": WhatsApp is unreachable
+        # directly from many networks, and every HTTP client expects the same behaviour.
+        proxy: str | Literal[True] | None = None,
         routing_info: bytes | None = None,
         headers: dict[str, str] | None = None,
         timeout: float = 20.0,
@@ -81,7 +84,7 @@ class WhatsAppTransport:
         intro: bytes | None = None,
     ) -> None:
         self._url = url
-        self._proxy = proxy
+        self._proxy: str | Literal[True] | None = True if proxy is None else proxy
         self._routing_info = routing_info
         # The reference client sends no User-Agent at all on the upgrade request.
         self._headers = {

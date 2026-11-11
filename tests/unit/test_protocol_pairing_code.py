@@ -16,6 +16,7 @@ from aiowapy.protocol.pairing_code import (
     decode_wrapped_bundle,
     derive_pairing_key,
     encode_crockford,
+    format_pairing_code,
     generate_pairing_code,
     parse_companion_finish,
     unwrap_ephemeral_public,
@@ -104,7 +105,7 @@ def test_companion_hello_structure() -> None:
     assert child(registration, "companion_server_auth_key_pub").content == (  # type: ignore[union-attr]
         credentials.noise_public
     )
-    assert child(registration, "link_code_pairing_nonce").content == b"0"  # type: ignore[union-attr]
+    assert child(registration, "link_code_pairing_nonce").content == b"\x00"  # type: ignore[union-attr]
 
 
 def test_companion_hello_requires_the_pairing_key() -> None:
@@ -253,3 +254,10 @@ def test_parse_companion_finish_accepts_a_stageless_notification() -> None:
     )
     request = parse_companion_finish(node)
     assert request.ref == b"ref"
+
+
+def test_pairing_code_is_shown_with_a_dash() -> None:
+    assert format_pairing_code("ABCD1234") == "ABCD-1234"
+    assert format_pairing_code("ABCD-1234") == "ABCD-1234"
+    with pytest.raises(PairingCodeError):
+        format_pairing_code("ABC")

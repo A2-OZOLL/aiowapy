@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable
@@ -51,6 +52,7 @@ from aiowapy.protocol.wabinary import Node, decode_node, encode_node
 from aiowapy.store import SessionStore
 
 S_WHATSAPP_NET = "@s.whatsapp.net"
+logger = logging.getLogger("aiowapy.session")
 DEFAULT_VERSION = (2, 3000, 1043857760)
 STREAM_ERROR_RESTART = 515
 STREAM_ERROR_LOGGED_OUT = {401, 403, 409}
@@ -59,6 +61,7 @@ QR_FIRST_TTL = 60
 QR_NEXT_TTL = 20
 KEEPALIVE_INTERVAL = 30.0
 KEEPALIVE_GRACE = 5.0
+RESTART_DELAY = 2.0
 
 
 def new_message_id() -> str:
@@ -66,17 +69,16 @@ def new_message_id() -> str:
 
 
 def phone_jid(phone: str) -> str:
-    """`+<country><number>@s.whatsapp.net`, as the reference client sends it.
+    """`<country><number>@s.whatsapp.net`, digits only.
 
-    The server rejects the digit-only form for code pairing (observed as an iq
-    error), so the leading plus is preserved.
+    The reference client registers a code-pairing request under the plain JID; with a
+    leading `+` the server treats it as an ordinary QR login, answers with
+    `pair-device`, and the phone's confirmation never arrives.
     """
-    cleaned = "".join(char for char in phone if char.isdigit() or char == "+")
-    if not cleaned.strip("+"):
+    digits = "".join(char for char in phone if char.isdigit())
+    if not digits:
         raise SessionError(f"phone number has no digits: {phone!r}")
-    if not cleaned.startswith("+"):
-        cleaned = "+" + cleaned
-    return f"{cleaned}@s.whatsapp.net"
+    return f"{digits}@s.whatsapp.net"
 
 
 def _reason_code(node: Node) -> int:
@@ -160,6 +162,7 @@ class SessionState:
     paired: bool = False
     jid: str | None = None
     lid: str | None = None
+    auth_failures: int = 0
 
 
 class ClientSession:
@@ -179,6 +182,8 @@ class ClientSession:
         store: SessionStore | None = None,
         on_connected: Callable[[Transport, SessionState], Awaitable[None]] | None = None,
         reauthenticate: bool = True,
+        auth_retries: int = 3,
+        restart_delay: float = RESTART_DELAY,
     ) -> None:
         self._path = Path(path)
         self._factory = transport_factory
@@ -191,6 +196,8 @@ class ClientSession:
         self._store = store
         self._on_connected = on_connected
         self._reauthenticate = reauthenticate
+        self._auth_retries = auth_retries
+        self._restart_delay = restart_delay
         self._last_recv = 0.0
 
     async def run(self) -> SessionState:
@@ -293,6 +300,10 @@ class ClientSession:
                     )
                 )
                 self._last_recv = time.monotonic()
+                # The server opens the session with a `pair-device` request (the QR
+                # offer). A code-pairing hello sent before that lands is ignored and
+                # the answer carries no `link_code_pairing_ref`, so wait for it.
+                await self._await_session_open(transport)
                 await self._send(
                     transport,
                     build_companion_hello(
@@ -305,24 +316,30 @@ class ClientSession:
                     ),
                 )
                 pairing_ref = await self._await_pairing_ref(transport)
-                request = await self._await_companion_finish(transport, pairing_ref)
-                finish_node, adv_secret = build_companion_finish(
-                    state.credentials,
-                    request,
-                    code,
-                    target_jid,
-                    new_message_id(),
-                    random=secrets.token_bytes(32),
-                    link_code_salt=secrets.token_bytes(32),
-                    iv=secrets.token_bytes(12),
+                request = await self._await_companion_finish(transport, state, store, pairing_ref)
+                if request is not None:
+                    finish_node, adv_secret = build_companion_finish(
+                        state.credentials,
+                        request,
+                        code,
+                        target_jid,
+                        new_message_id(),
+                        random=secrets.token_bytes(32),
+                        link_code_salt=secrets.token_bytes(32),
+                        iv=secrets.token_bytes(12),
+                    )
+                    await self._send(transport, finish_node)
+                    state.credentials = replace(
+                        state.credentials,
+                        adv_secret_key=base64.b64encode(adv_secret).decode("ascii"),
+                    )
+                    state.jid = target_jid
+                # Some accounts confirm the code before the primary sends the wrapped
+                # key: the server goes straight to `pair-success`, which is the same
+                # step the QR flow finishes with.
+                await self._await_success(
+                    transport, state, store, handle_pair_success=request is not None
                 )
-                await self._send(transport, finish_node)
-                state.credentials = replace(
-                    state.credentials,
-                    adv_secret_key=base64.b64encode(adv_secret).decode("ascii"),
-                )
-                state.jid = target_jid
-                await self._await_success(transport, state, store)
                 await self._store_me(store, state)
                 await self._ensure_prekeys(transport, state, store)
                 return state
@@ -331,6 +348,19 @@ class ClientSession:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await keepalive
                 await transport.close()
+
+    async def _await_session_open(self, transport: Transport) -> None:
+        while True:
+            try:
+                node = await asyncio.wait_for(
+                    self._recv_node(transport, "the server did not open the session"), timeout=15
+                )
+            except TimeoutError:
+                return
+            if node.tag == "failure":
+                raise SessionError(f"connection refused: {node.attrs}")
+            if child(node, "pair-device") is not None:
+                return
 
     async def _await_pairing_ref(self, transport: Transport) -> bytes | None:
         """The first iq result after companion_hello carries the pairing ref."""
@@ -372,8 +402,15 @@ class ClientSession:
         return code, text
 
     async def _ack_server_request(self, transport: Transport, node: Node) -> None:
-        """The server sends `iq type=set` requests and expects a result for each."""
+        """The server sends `iq type=set` requests and expects a result for each.
+
+        `pair-success` is the exception: its result must carry the signed device
+        identity, otherwise the server treats the whole pairing as unanswered. Sending
+        a bare result first (as a generic ack) breaks code pairing.
+        """
         if node.tag != "iq" or node.attrs.get("type") != "set":
+            return
+        if child(node, "pair-success") is not None:
             return
         await self._send(
             transport,
@@ -388,10 +425,19 @@ class ClientSession:
         )
 
     async def _await_companion_finish(
-        self, transport: Transport, pairing_ref: bytes | None = None
-    ) -> CompanionFinishRequest:
+        self,
+        transport: Transport,
+        state: SessionState,
+        store: SessionStore,
+        pairing_ref: bytes | None = None,
+    ) -> CompanionFinishRequest | None:
+        """Wait for the phone. None means the server confirmed without a finish step."""
         while True:
             node = await self._recv_node(transport, "waiting for the phone to confirm")
+            if child(node, "pair-success") is not None:
+                await self._complete_pairing(transport, node, state, store)
+                state.paired = True
+                return None
             if not has_wrapped_primary_ephemeral(node):
                 # `primary_hello` and other intermediate notifications carry no key.
                 if node.tag == "failure":
@@ -403,10 +449,21 @@ class ClientSession:
             return request
 
     async def _await_success(
-        self, transport: Transport, state: SessionState, store: SessionStore
+        self,
+        transport: Transport,
+        state: SessionState,
+        store: SessionStore,
+        *,
+        handle_pair_success: bool = False,
     ) -> None:
         while True:
             node = await self._recv_node(transport, "waiting for pairing to complete")
+            if handle_pair_success and child(node, "pair-success") is not None:
+                # The confirmation arrives after `companion_finish` as well; it carries
+                # the account signature this device has to sign back.
+                await self._complete_pairing(transport, node, state, store)
+                state.paired = True
+                continue
             if node.tag == "success":
                 jid = node.attrs.get("jid")
                 lid = node.attrs.get("lid")
@@ -450,6 +507,13 @@ class ClientSession:
             error = parse_stream_error(node)
             if error is not None:
                 if error.code in STREAM_ERROR_LOGGED_OUT:
+                    # Right after linking, the server may need a moment before it
+                    # accepts the login for the fresh device. Reconnecting once or
+                    # twice is normal; only then is the session really dead.
+                    if state.paired and state.auth_failures < self._auth_retries:
+                        state.auth_failures += 1
+                        await asyncio.sleep(self._restart_delay)
+                        return "restart"
                     if state.paired and not self._reauthenticate:
                         await self._forget_me(store, state)
                         raise LoggedOutError(
@@ -461,15 +525,18 @@ class ClientSession:
                     raise SessionError(f"session rejected: {error.code} {error.text}")
                 if error.code == STREAM_ERROR_RESTART:
                     # 515 right after pairing means the device was accepted: persist
-                    # the account so the reconnect uses a login payload.
+                    # the account so the reconnect uses a login payload, then give the
+                    # server a moment to activate the new device.
                     if state.jid:
                         await self._store_me(store, state)
+                    await asyncio.sleep(self._restart_delay)
                     return "restart"
                 return "close"
 
             pair_device = child(node, "pair-device")
             if pair_device is not None:
-                await self._ack(transport, node)
+                # Already acknowledged by the generic `iq type=set` handler; a second
+                # result with the same id confuses the server.
                 refs = self._read_refs(pair_device)
                 if refs:
                     source = PairingQrSource(
@@ -501,6 +568,18 @@ class ClientSession:
             if node.tag == "failure":
                 reason = _reason_code(node)
                 if state.paired and reason in STREAM_ERROR_LOGGED_OUT | {405}:
+                    # A fresh device can be rejected for a few seconds before the
+                    # server activates it; retry before declaring the session dead.
+                    if state.auth_failures < self._auth_retries:
+                        state.auth_failures += 1
+                        logger.warning(
+                            "login rejected (reason %s), retry %d/%d",
+                            reason,
+                            state.auth_failures,
+                            self._auth_retries,
+                        )
+                        await asyncio.sleep(self._restart_delay)
+                        return "restart"
                     # The device was never activated. Re-pairing automatically would
                     # burn pairing refs and spam QR codes, so stop and say so: the
                     # account is dropped here, the next run starts from a fresh QR.
@@ -558,12 +637,15 @@ class ClientSession:
 
     async def _store_me(self, store: SessionStore, state: SessionState) -> None:
         if not state.jid:
+            logger.warning("not storing the account: no JID yet")
             return
+        logger.info("storing account %s (lid %s)", state.jid, state.lid)
         stored = state.credentials.to_dict()
         stored["me"] = {"id": state.jid, "lid": state.lid}
         await store.save_creds(stored)
 
     async def _forget_me(self, store: SessionStore, state: SessionState) -> None:
+        logger.warning("dropping the stored account after a rejection")
         state.paired = False
         state.jid = None
         state.lid = None
@@ -602,6 +684,8 @@ class ClientSession:
         self, transport: Transport, node: Node, state: SessionState, store: SessionStore
     ) -> None:
         pair: PairSuccess = parse_pair_success(node, message_id=node.attrs.get("id", ""))
+        if not pair.jid:
+            raise SessionError("pair-success carries no device jid")
         identity, key_index = verify_pair_success(pair, state.credentials)
         reply = build_pair_device_sign_reply(node.attrs["id"], identity, key_index=key_index)
         await self._send(transport, reply)
@@ -615,5 +699,7 @@ class ClientSession:
         state.jid = pair.jid
         state.lid = pair.lid
         state.paired = True
-        # `me` is written only after the server accepts the login: saving it here
-        # would make every later run try to log in even if registration failed.
+        # `pair-success` is the server's confirmation: from here on the device exists,
+        # so the account is persisted even if the follow-up `success` never arrives
+        # (it does not always, and then a restart would otherwise re-register).
+        await self._store_me(store, state)

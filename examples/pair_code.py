@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from aiowapy.protocol.pairing_code import generate_pairing_code
+from aiowapy.protocol.pairing_code import format_pairing_code, generate_pairing_code
 from aiowapy.protocol.transport import WhatsAppTransport
 from aiowapy.session import ClientSession
 
@@ -27,8 +27,16 @@ async def main() -> int:
     proxy = os.environ.get("WAPY_PROXY") or None
 
     code = generate_pairing_code()
-    print(f"code: {code}")
+    print(f"code: {format_pairing_code(code)}")
     print("WhatsApp -> Linked devices -> Link with phone number -> type the code\n")
+
+    def show_sent(node: object) -> None:
+        reg = getattr(node, "content", None)
+        if not isinstance(reg, list):
+            return
+        for item in reg:
+            if getattr(item, "tag", "") == "link_code_companion_reg":
+                print(f"  -> {item.attrs.get('stage')} {item.attrs}", flush=True)
 
     def show(node: object) -> None:
         tag = getattr(node, "tag", "?")
@@ -40,6 +48,11 @@ async def main() -> int:
                 body = item.content
                 if isinstance(body, bytes):
                     detail = f"{len(body)}B {body[:24].hex()}"
+                elif item.tag == "link_code_companion_reg" and isinstance(body, list):
+                    detail = ", ".join(
+                        f"{c.tag}={len(c.content) if isinstance(c.content, bytes) else '?'}B"
+                        for c in body
+                    )
                 else:
                     detail = "nested" if isinstance(body, list) else repr(body)
                 print(f"       child {item.tag} {item.attrs} {detail}", flush=True)
@@ -48,6 +61,7 @@ async def main() -> int:
         session_path,
         transport_factory=lambda: WhatsAppTransport(proxy=proxy, timeout=25),
         node_observer=show,
+        sent_observer=show_sent,
     )
     state = await session.pair_with_phone_number(phone, code)
     if state.jid:

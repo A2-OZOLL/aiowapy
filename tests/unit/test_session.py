@@ -13,7 +13,7 @@ from aiowapy.pb import bytes_field, first_int, parse_fields, varint_field
 from aiowapy.protocol.pairing import ACCOUNT_SIG_PREFIX
 from aiowapy.protocol.stream import child
 from aiowapy.protocol.wabinary import Node, decode_node, encode_node
-from aiowapy.session import ClientSession, SessionError, parse_stream_error
+from aiowapy.session import ClientSession, SessionError, SessionState, parse_stream_error
 from aiowapy.store import SessionStore
 
 
@@ -173,7 +173,11 @@ async def test_logged_out_session_falls_back_to_pairing(session_path: Path) -> N
     ScriptedTransport.handshakes = []
     shown = []
     session = ClientSession(
-        session_path, transport_factory=ScriptedTransport, qr_callback=shown.append
+        session_path,
+        transport_factory=ScriptedTransport,
+        qr_callback=shown.append,
+        auth_retries=0,
+        restart_delay=0,
     )
     await asyncio.wait_for(session.run(), timeout=20)
 
@@ -325,7 +329,11 @@ async def test_failure_401_on_paired_session_is_reported(session_path: Path) -> 
     ScriptedTransport.handshakes = []
     ScriptedTransport.instances = []
     session = ClientSession(
-        session_path, transport_factory=ScriptedTransport, qr_callback=lambda item: None
+        session_path,
+        transport_factory=ScriptedTransport,
+        qr_callback=lambda item: None,
+        auth_retries=0,
+        restart_delay=0,
     )
     with pytest.raises(SessionError):
         await asyncio.wait_for(session.run(), timeout=10)
@@ -393,6 +401,7 @@ async def test_pairing_by_phone_number_completes(
     primary_identity = generate_keypair()
     ScriptedTransport.scripts = [
         [
+            pair_device_node(["2@a"]),
             _pairing_ref_node(),
             _companion_finish_node(server_ephemeral.public, primary_identity.public, code),
             Node(tag="success", attrs={}),
@@ -406,7 +415,7 @@ async def test_pairing_by_phone_number_completes(
         session.pair_with_phone_number("+79 646 669 102", code), timeout=20
     )
 
-    assert state.jid == "+79646669102@s.whatsapp.net"
+    assert state.jid == "79646669102@s.whatsapp.net"
     transport = ScriptedTransport.instances[0]
     stages = [
         child(node, "link_code_companion_reg").attrs["stage"]
@@ -419,7 +428,7 @@ async def test_pairing_by_phone_number_completes(
         stored = await store.load_creds()
         available = await store.count_available_prekeys()
     assert stored is not None
-    assert stored["me"]["id"] == "+79646669102@s.whatsapp.net"
+    assert stored["me"]["id"] == "79646669102@s.whatsapp.net"
     assert stored["adv_secret_key"] != credentials.adv_secret_key
     assert available > 0
 
@@ -459,6 +468,7 @@ async def test_phone_pairing_acknowledges_server_requests(session_path: Path) ->
     server_request = Node(tag="iq", attrs={"type": "set", "id": "srv-1", "xmlns": "md"})
     ScriptedTransport.scripts = [
         [
+            pair_device_node(["2@a"]),
             _pairing_ref_node(),
             server_request,
             _companion_finish_node(
@@ -481,10 +491,76 @@ async def test_phone_pairing_acknowledges_server_requests(session_path: Path) ->
     assert acks and acks[0].attrs["to"] == "@s.whatsapp.net"
 
 
-def test_phone_jid_keeps_the_leading_plus() -> None:
+def test_phone_jid_is_digits_only() -> None:
     from aiowapy.session import phone_jid
 
-    assert phone_jid("+79 646 669 102") == "+79646669102@s.whatsapp.net"
-    assert phone_jid("79646669102") == "+79646669102@s.whatsapp.net"
+    assert phone_jid("+79 646 669 102") == "79646669102@s.whatsapp.net"
+    assert phone_jid("79646669102") == "79646669102@s.whatsapp.net"
     with pytest.raises(SessionError):
         phone_jid("+ - ")
+
+
+async def test_phone_pairing_can_finish_with_pair_success(session_path: Path) -> None:
+    """Some accounts skip the wrapped key and confirm the code directly."""
+    credentials = generate_credentials()
+    async with SessionStore(session_path) as store:
+        await store.save_creds(credentials.to_dict())
+
+    ScriptedTransport.scripts = [
+        [
+            pair_device_node(["2@a"]),
+            _pairing_ref_node(),
+            pair_success_node(credentials),
+            Node(tag="success", attrs={"jid": "79646669102:7@s.whatsapp.net"}),
+        ]
+    ]
+    ScriptedTransport.handshakes = []
+    ScriptedTransport.instances = []
+
+    session = ClientSession(session_path, transport_factory=ScriptedTransport)
+    state = await asyncio.wait_for(
+        session.pair_with_phone_number("79646669102", "ABCD1234"), timeout=20
+    )
+
+    assert state.jid == "79646669102:7@s.whatsapp.net"
+    sent = ScriptedTransport.instances[0].sent
+    assert any(child(node, "pair-device-sign") is not None for node in sent)
+    assert not any(
+        child(node, "link_code_companion_reg") is not None
+        and child(node, "link_code_companion_reg").attrs["stage"] == "companion_finish"  # type: ignore[union-attr]
+        for node in sent
+    )
+
+
+async def test_await_success_handles_pair_success(
+    session_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The confirmation can arrive after companion_finish and must still be signed."""
+    credentials = generate_credentials()
+    async with SessionStore(session_path) as store:
+        await store.save_creds(credentials.to_dict())
+
+    completed: list[str] = []
+
+    async def fake_complete(self, transport, node, state, store):  # type: ignore[no-untyped-def]
+        completed.append(node.attrs.get("id", ""))
+
+    monkeypatch.setattr(ClientSession, "_complete_pairing", fake_complete)
+    ScriptedTransport.scripts = [
+        [
+            pair_success_node(credentials),
+            Node(tag="success", attrs={"jid": "79646669102:7@s.whatsapp.net"}),
+        ]
+    ]
+    ScriptedTransport.handshakes = []
+    ScriptedTransport.instances = []
+    transport = ScriptedTransport()
+    await transport.connect()
+
+    session = ClientSession(session_path, transport_factory=ScriptedTransport)
+    state = SessionState(credentials=credentials)
+    async with SessionStore(session_path) as store:
+        await session._await_success(transport, state, store, handle_pair_success=True)
+
+    assert completed
+    assert state.jid == "79646669102:7@s.whatsapp.net"
