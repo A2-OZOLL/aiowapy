@@ -126,7 +126,7 @@ def test_parse_stream_error_ignores_other_nodes() -> None:
     assert parse_stream_error(Node(tag="stream:error", content=[])) is None
 
 
-async def test_pairing_then_restart_then_login(session_path: Path) -> None:
+async def test_pairing_then_restart_reactivates_the_device(session_path: Path) -> None:
     credentials = generate_credentials()
     async with SessionStore(session_path) as store:
         await store.save_creds(credentials.to_dict())
@@ -149,16 +149,38 @@ async def test_pairing_then_restart_then_login(session_path: Path) -> None:
     assert state.jid == "491234567890:3@s.whatsapp.net"
     assert len(shown) == 1 and shown[0].payload.startswith("https://wa.me/")
 
-    # first connection used the registration payload, the second the login payload
-    registration, login = ScriptedTransport.handshakes
-    assert 19 in parse_fields(registration)  # devicePairingData
-    login_fields = parse_fields(login)
-    assert first_int(login_fields, 1) == 491234567890
-    assert first_int(login_fields, 3) == 1  # passive
+    # Both connections after pairing use the registration payload: the device is
+    # activated by that second round trip, and only then a login makes sense.
+    first, second = ScriptedTransport.handshakes
+    assert 19 in parse_fields(first)  # devicePairingData
+    assert 19 in parse_fields(second)
 
     async with SessionStore(session_path) as store:
         stored = await store.load_creds()
     assert stored is not None and stored["me"]["id"] == state.jid
+    assert stored["registered"] is True
+
+
+async def test_registered_session_uses_the_login_payload(session_path: Path) -> None:
+    credentials = generate_credentials()
+    async with SessionStore(session_path) as store:
+        await store.save_creds(
+            {
+                **credentials.to_dict(),
+                "me": {"id": "491234567890:3@s.whatsapp.net"},
+                "registered": True,
+            }
+        )
+
+    ScriptedTransport.scripts = [[Node(tag="success", attrs={})]]
+    ScriptedTransport.handshakes = []
+    session = ClientSession(session_path, transport_factory=ScriptedTransport)
+    await asyncio.wait_for(session.run(), timeout=20)
+
+    fields = parse_fields(ScriptedTransport.handshakes[0])
+    assert first_int(fields, 1) == 491234567890
+    assert first_int(fields, 3) == 1  # passive
+    assert 19 not in fields
 
 
 async def test_logged_out_session_falls_back_to_pairing(session_path: Path) -> None:
@@ -272,7 +294,10 @@ async def test_restart_after_pairing_persists_the_account(session_path: Path) ->
     async with SessionStore(session_path) as store:
         stored = await store.load_creds()
     assert stored is not None and stored["me"]["id"].endswith("@s.whatsapp.net")
-    assert 1 in parse_fields(ScriptedTransport.handshakes[1])  # login payload
+    # The account is persisted, but activation did not finish, so the retry is
+    # still a registration round trip.
+    assert 19 in parse_fields(ScriptedTransport.handshakes[1])
+    assert stored["registered"] is False
 
 
 def test_parse_stream_error_from_attribute() -> None:
