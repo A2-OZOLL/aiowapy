@@ -162,7 +162,6 @@ class SessionState:
     paired: bool = False
     jid: str | None = None
     lid: str | None = None
-    registered: bool = False
     auth_failures: int = 0
 
 
@@ -236,20 +235,12 @@ class ClientSession:
         credentials = DeviceCredentials.from_dict(raw)
         jid = me.get("id") if isinstance(me, dict) else None
         lid = me.get("lid") if isinstance(me, dict) else None
-        registered = bool(raw.get("registered", jid is not None))
-        return SessionState(
-            credentials=credentials,
-            paired=jid is not None,
-            jid=jid,
-            lid=lid,
-            registered=registered,
-        )
+        return SessionState(credentials=credentials, paired=jid is not None, jid=jid, lid=lid)
 
     def _payload(self, state: SessionState) -> bytes:
-        # A fresh device is not logged in yet: the reference client comes back with
-        # the registration payload once, and the server treats that as activation.
-        # Sending a login payload here is answered with `failure 401`.
-        if state.paired and state.jid and state.registered:
+        # The reference client switches on the stored account JID alone: once it is
+        # there, every connection sends a login payload.
+        if state.paired and state.jid:
             return build_login_payload(state.jid, version=self._version)
         return build_registration_payload(state.credentials, version=self._version)
 
@@ -571,7 +562,6 @@ class ClientSession:
                 continue
 
             if node.tag == "success":
-                state.registered = True
                 await self._store_me(store, state)
                 await self._ensure_prekeys(transport, state, store)
                 if self._on_connected is not None:
@@ -654,7 +644,6 @@ class ClientSession:
         logger.info("storing account %s (lid %s)", state.jid, state.lid)
         stored = state.credentials.to_dict()
         stored["me"] = {"id": state.jid, "lid": state.lid}
-        stored["registered"] = state.registered
         await store.save_creds(stored)
 
     async def _forget_me(self, store: SessionStore, state: SessionState) -> None:
