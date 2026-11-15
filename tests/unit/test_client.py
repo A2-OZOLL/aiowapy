@@ -118,7 +118,16 @@ class FakeServer:
             and node.attrs.get("xmlns") == "encrypt"
             and node.attrs.get("type") == "get"
         ):
-            self.push(self._bundles(node))
+            if child(node, "digest") is not None:
+                self.push(
+                    Node(
+                        tag="iq",
+                        attrs={"type": "result", "id": node.attrs.get("id", "")},
+                        content=[Node(tag="digest", attrs={}, content=b"x" * 32)],
+                    )
+                )
+            else:
+                self.push(self._bundles(node))
         elif node.tag == "iq":
             self.push(Node(tag="iq", attrs={"id": node.attrs.get("id", ""), "type": "result"}))
         elif node.tag == "message":

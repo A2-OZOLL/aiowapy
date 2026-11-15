@@ -99,9 +99,20 @@ class ScriptedTransport:
     async def send_encrypted(self, payload: bytes) -> None:
         node = decode_node(payload)
         self.sent.append(node)
-        # Answer prekey uploads automatically so queries do not hang.
-        if node.attrs.get("xmlns") == "encrypt" and node.attrs.get("type") == "set":
+        # Answer the post-login housekeeping queries so they do not hang.
+        if node.tag != "iq" or not node.attrs.get("id"):
+            return
+        xmlns = node.attrs.get("xmlns")
+        if xmlns == "encrypt" and node.attrs.get("type") == "set" or xmlns == "passive":
             self._frames.append(Node(tag="iq", attrs={"id": node.attrs["id"], "type": "result"}))
+        elif xmlns == "encrypt" and node.attrs.get("type") == "get":
+            self._frames.append(
+                Node(
+                    tag="iq",
+                    attrs={"id": node.attrs["id"], "type": "result"},
+                    content=[Node(tag="digest", attrs={}, content=b"x" * 32)],
+                )
+            )
 
     async def recv_encrypted(self) -> bytes:
         if not self._frames:
@@ -587,3 +598,30 @@ async def test_await_success_handles_pair_success(
 
     assert completed
     assert state.jid == "79646669102:7@s.whatsapp.net"
+
+
+async def test_login_sends_passive_active_and_digest(session_path: Path) -> None:
+    credentials = generate_credentials()
+    async with SessionStore(session_path) as store:
+        await store.save_creds(
+            {**credentials.to_dict(), "me": {"id": "491234567890:3@s.whatsapp.net"}}
+        )
+
+    ScriptedTransport.scripts = [
+        [Node(tag="success", attrs={"jid": "491234567890:3@s.whatsapp.net"})]
+    ]
+    ScriptedTransport.handshakes = []
+    ScriptedTransport.instances = []
+    session = ClientSession(session_path, transport_factory=ScriptedTransport)
+    await asyncio.wait_for(session.run(), timeout=20)
+
+    sent = ScriptedTransport.instances[0].sent
+    assert any(
+        node.attrs.get("xmlns") == "passive" and child(node, "active") is not None for node in sent
+    )
+    assert any(
+        node.attrs.get("xmlns") == "encrypt"
+        and node.attrs.get("type") == "get"
+        and child(node, "digest") is not None
+        for node in sent
+    )

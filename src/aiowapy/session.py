@@ -564,6 +564,8 @@ class ClientSession:
             if node.tag == "success":
                 await self._store_me(store, state)
                 await self._ensure_prekeys(transport, state, store)
+                await self._mark_active(transport)
+                await self._digest_keys(transport, state, store)
                 if self._on_connected is not None:
                     await self._on_connected(transport, state)
                 return "connected"
@@ -621,6 +623,56 @@ class ClientSession:
         if response.attrs.get("type") == "error":
             raise SessionError(f"prekey upload rejected: {response.attrs}")
         await store.mark_prekeys_uploaded([key_id for key_id, _blob in pending])
+
+    async def _mark_active(self, transport: Transport) -> None:
+        """Tell the server this device is active, not a passive companion.
+
+        The reference client sends this right after `success`; without it the device
+        stays passive and the next login for it is rejected.
+        """
+        await self._query(
+            transport,
+            Node(
+                tag="iq",
+                attrs={
+                    "to": S_WHATSAPP_NET,
+                    "type": "set",
+                    "xmlns": "passive",
+                    "id": new_message_id(),
+                },
+                content=[Node(tag="active", attrs={})],
+            ),
+        )
+
+    async def _digest_keys(
+        self, transport: Transport, state: SessionState, store: SessionStore
+    ) -> None:
+        """Validate the published key bundle; re-upload it when the server disagrees."""
+        response = await self._query(
+            transport,
+            Node(
+                tag="iq",
+                attrs={
+                    "to": S_WHATSAPP_NET,
+                    "type": "get",
+                    "xmlns": "encrypt",
+                    "id": new_message_id(),
+                },
+                content=[Node(tag="digest", attrs={})],
+            ),
+        )
+        if child(response, "digest") is not None:
+            return
+        await store.mark_prekeys_uploaded([])
+        pending = await store.pending_prekeys()
+        if not pending:
+            return
+        node = build_upload_node(
+            state.credentials,
+            [(key_id, unpack_public(blob)) for key_id, blob in prekeys_to_upload(pending)],
+            new_message_id(),
+        )
+        await self._query(transport, node)
 
     async def _query(self, transport: Transport, node: Node, *, timeout: float = 30.0) -> Node:
         message_id = node.attrs.get("id")
