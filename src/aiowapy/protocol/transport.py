@@ -83,6 +83,7 @@ class WhatsAppTransport:
         timeout: float = 20.0,
         keypair_factory: Callable[[], KeyPair] | None = None,
         intro: bytes | None = None,
+        impersonate: str | None = None,
     ) -> None:
         self._url = url
         self._proxy: str | Literal[True] | None = True if proxy is None else proxy
@@ -95,6 +96,10 @@ class WhatsAppTransport:
         self._timeout = timeout
         self._keypair_factory = keypair_factory or generate_keypair
         self._intro = intro
+        # Browser TLS fingerprint for the WebSocket handshake. `curl_cffi` speaks
+        # WebSocket too, so the whole connection can borrow Chrome's ClientHello.
+        self._impersonate = impersonate
+        self._session: Any | None = None
         self._socket: Any | None = None
         self._parser = FrameParser()
         self._noise: NoiseTransport | None = None
@@ -106,6 +111,9 @@ class WhatsAppTransport:
 
     async def connect(self) -> None:
         if self._socket is not None:
+            return
+        if self._impersonate is not None:
+            await self._connect_curl()
             return
         try:
             self._socket = await asyncio.wait_for(
@@ -127,14 +135,39 @@ class WhatsAppTransport:
         except (TimeoutError, OSError, websockets.WebSocketException) as exc:
             raise TransportError(f"cannot connect to {self._url}: {exc}") from exc
 
+    async def _connect_curl(self) -> None:
+        try:
+            from curl_cffi.requests import AsyncSession  # type: ignore[import-not-found]
+        except ImportError as exc:  # pragma: no cover - optional dependency
+            raise TransportError("impersonate requires curl_cffi: pip install curl-cffi") from exc
+        try:
+            self._session = AsyncSession()
+            context = self._session.ws_connect(
+                self._url,
+                impersonate=self._impersonate,
+                proxy=self._proxy if isinstance(self._proxy, str) else None,
+                headers=self._headers,
+                max_message_size=MAX_FRAME_LEN,
+                autoclose=False,
+                timeout=self._timeout,
+            )
+            self._socket = await context.__aenter__()
+        except Exception as exc:
+            self._session = None
+            raise TransportError(f"cannot connect to {self._url}: {exc}") from exc
+
     async def close(self) -> None:
         socket, self._socket = self._socket, None
+        session, self._session = self._session, None
         self._noise = None
         self._intro_sent = False
         self._parser = FrameParser()
         if socket is not None:
             with contextlib.suppress(Exception):  # best effort on shutdown
                 await socket.close()
+        if session is not None:
+            with contextlib.suppress(Exception):
+                await session.close()
 
     async def send_frame(self, payload: bytes) -> None:
         if self._socket is None:
@@ -156,7 +189,13 @@ class WhatsAppTransport:
             raise TransportError("not connected")
         log_path = os.environ.get("WAPY_FRAME_LOG")
         while True:
-            frames = self._parser.feed(await self._socket.recv())
+            message = await self._socket.recv()
+            if isinstance(message, tuple):
+                # curl_cffi returns (payload, flags)
+                message = message[0]
+            if isinstance(message, str):
+                message = message.encode("latin-1", errors="replace")
+            frames = self._parser.feed(message)
             if frames:
                 if log_path:
                     with open(log_path, "a", encoding="utf-8") as log:

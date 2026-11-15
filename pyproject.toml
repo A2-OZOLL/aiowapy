@@ -33,6 +33,10 @@ dependencies = [
     "protobuf>=5",
 ]
 
+[project.optional-dependencies]
+# Browser TLS fingerprint for the WebSocket upgrade (WhatsApp may filter on it).
+fingerprint = ["curl-cffi>=0.17"]
+
 [project.urls]
 Homepage = "https://github.com/Yarfer800/aiowapy"
 Documentation = "https://yarfer800.github.io/aiowapy/"
