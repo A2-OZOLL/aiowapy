@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -138,6 +139,10 @@ class WhatsAppTransport:
     async def send_frame(self, payload: bytes) -> None:
         if self._socket is None:
             raise TransportError("not connected")
+        log_path = os.environ.get("WAPY_FRAME_LOG")
+        if log_path:
+            with open(log_path, "a", encoding="utf-8") as log:
+                log.write("S " + payload.hex() + "\n")
         frame = encode_frame(
             payload,
             intro=self._intro or build_intro_header(self._routing_info),
@@ -149,9 +154,13 @@ class WhatsAppTransport:
     async def recv_frame(self) -> bytes:
         if self._socket is None:
             raise TransportError("not connected")
+        log_path = os.environ.get("WAPY_FRAME_LOG")
         while True:
             frames = self._parser.feed(await self._socket.recv())
             if frames:
+                if log_path:
+                    with open(log_path, "a", encoding="utf-8") as log:
+                        log.write("R " + frames[0].hex() + "\n")
                 return frames[0]
 
     async def handshake(
