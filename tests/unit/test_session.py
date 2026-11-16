@@ -78,6 +78,7 @@ class ScriptedTransport:
 
     scripts: list[list[Node]] = []
     handshakes: list[bytes] = []
+    handshake_keys: list[object] = []
     gap: float = 0.0
     instances: list[ScriptedTransport] = []
 
@@ -94,6 +95,7 @@ class ScriptedTransport:
 
     async def handshake(self, key_pair=None, client_payload: bytes = b"", **kwargs) -> object:
         ScriptedTransport.handshakes.append(client_payload)
+        ScriptedTransport.handshake_keys.append(key_pair)
         return object()
 
     async def send_encrypted(self, payload: bytes) -> None:
@@ -192,6 +194,26 @@ async def test_stored_account_uses_the_login_payload(session_path: Path) -> None
     assert first_int(fields, 1) == 491234567890
     assert first_int(fields, 3) == 1  # passive
     assert 19 not in fields
+
+
+async def test_handshake_uses_the_stored_noise_key(session_path: Path) -> None:
+    credentials = generate_credentials()
+    async with SessionStore(session_path) as store:
+        await store.save_creds(
+            {**credentials.to_dict(), "me": {"id": "491234567890:3@s.whatsapp.net"}}
+        )
+
+    ScriptedTransport.scripts = [[Node(tag="success", attrs={})]]
+    ScriptedTransport.handshake_keys = []
+    session = ClientSession(session_path, transport_factory=ScriptedTransport)
+    await asyncio.wait_for(session.run(), timeout=20)
+
+    # The server matches a returning device by its registered noise key, so a
+    # fresh key pair per connection would be rejected with 401 at login.
+    key_pair = ScriptedTransport.handshake_keys[0]
+    assert key_pair is not None
+    assert key_pair.public == credentials.noise_key.public
+    assert key_pair.private == credentials.noise_key.private
 
 
 async def test_logged_out_session_falls_back_to_pairing(session_path: Path) -> None:

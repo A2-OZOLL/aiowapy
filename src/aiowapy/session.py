@@ -23,7 +23,11 @@ from aiowapy.creds import DeviceCredentials, generate_credentials
 from aiowapy.crypto.primitives import KeyPair, generate_keypair
 from aiowapy.errors import WapyError
 from aiowapy.pairing import PairingQr, PairingQrSource
-from aiowapy.protocol.client_payload import build_login_payload, build_registration_payload
+from aiowapy.protocol.client_payload import (
+    DEFAULT_APP_VERSION,
+    build_login_payload,
+    build_registration_payload,
+)
 from aiowapy.protocol.pairing import (
     PairSuccess,
     build_pair_device_sign_reply,
@@ -53,7 +57,7 @@ from aiowapy.store import SessionStore
 
 S_WHATSAPP_NET = "@s.whatsapp.net"
 logger = logging.getLogger("aiowapy.session")
-DEFAULT_VERSION = (2, 3000, 1043857760)
+DEFAULT_VERSION = DEFAULT_APP_VERSION
 STREAM_ERROR_RESTART = 515
 STREAM_ERROR_LOGGED_OUT = {401, 403, 409}
 
@@ -255,7 +259,9 @@ class ClientSession:
             else asyncio.create_task(self._keepalive_loop(transport))
         )
         try:
-            await transport.handshake(client_payload=self._payload(state))
+            await transport.handshake(
+                state.credentials.noise_key, client_payload=self._payload(state)
+            )
             self._last_recv = time.monotonic()
             return await self._serve(transport, state, store)
         finally:
@@ -297,9 +303,10 @@ class ClientSession:
             keepalive = asyncio.create_task(self._keepalive_loop(transport))
             try:
                 await transport.handshake(
+                    state.credentials.noise_key,
                     client_payload=build_registration_payload(
                         state.credentials, version=self._version
-                    )
+                    ),
                 )
                 self._last_recv = time.monotonic()
                 # The server opens the session with a `pair-device` request (the QR
