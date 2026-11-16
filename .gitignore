@@ -48,3 +48,6 @@ scratch/
 
 # Built docs
 /site/
+
+# Local Baileys tracing fixtures
+/scripts/fixtures/tmp_*.mjs
