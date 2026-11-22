@@ -70,3 +70,26 @@ def test_parser_waits_for_a_large_frame() -> None:
     parser = FrameParser()
     # A 3-byte length can never exceed the 16 MiB limit, so the parser buffers.
     assert parser.feed(b"\xff\xff\xff" + bytes(10)) == []
+
+
+class FakeSocket:
+    """Hands out queued WebSocket messages, then reports the socket closed."""
+
+    def __init__(self, messages: list[bytes]) -> None:
+        self._messages = list(messages)
+
+    async def recv(self) -> bytes:
+        if not self._messages:
+            raise ConnectionError("closed")
+        return self._messages.pop(0)
+
+
+async def test_transport_keeps_frames_coalesced_in_one_message() -> None:
+    from aiowapy.protocol.transport import WhatsAppTransport
+
+    transport = WhatsAppTransport("wss://example.invalid/ws/chat")
+    transport._socket = FakeSocket([encode_frame(b"one") + encode_frame(b"two")])
+    assert await transport.recv_frame() == b"one"
+    # The server advanced its write counter for both frames, so the second one
+    # has to come out of the buffer instead of being dropped.
+    assert await transport.recv_frame() == b"two"

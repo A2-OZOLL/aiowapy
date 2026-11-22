@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+from collections import deque
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -102,6 +103,7 @@ class WhatsAppTransport:
         self._session: Any | None = None
         self._socket: Any | None = None
         self._parser = FrameParser()
+        self._pending: deque[bytes] = deque()
         self._noise: NoiseTransport | None = None
         self._intro_sent = False
 
@@ -162,6 +164,7 @@ class WhatsAppTransport:
         self._noise = None
         self._intro_sent = False
         self._parser = FrameParser()
+        self._pending.clear()
         if socket is not None:
             with contextlib.suppress(Exception):  # best effort on shutdown
                 await socket.close()
@@ -188,6 +191,8 @@ class WhatsAppTransport:
         if self._socket is None:
             raise TransportError("not connected")
         log_path = os.environ.get("WAPY_FRAME_LOG")
+        if self._pending:
+            return self._pending.popleft()
         while True:
             message = await self._socket.recv()
             if isinstance(message, tuple):
@@ -197,10 +202,15 @@ class WhatsAppTransport:
                 message = message.encode("latin-1", errors="replace")
             frames = self._parser.feed(message)
             if frames:
+                # One WebSocket message may carry several WA frames, and every
+                # frame advances the read counter: dropping the extras makes
+                # every later frame fail to decrypt.
                 if log_path:
                     with open(log_path, "a", encoding="utf-8") as log:
-                        log.write("R " + frames[0].hex() + "\n")
-                return frames[0]
+                        for frame in frames:
+                            log.write("R " + frame.hex() + "\n")
+                self._pending.extend(frames)
+                return self._pending.popleft()
 
     async def handshake(
         self,
