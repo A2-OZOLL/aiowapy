@@ -69,8 +69,13 @@ class UsyncDeviceFetcher:
         self._new_id = id_factory or (lambda: secrets.token_hex(4))
 
     async def fetch(self, jid: str) -> list[DeviceInfo]:
+        # The device list belongs to the account, not to one device, and the server
+        # answers an empty list when the queried JID carries a device part.
+        user, _, server = jid.partition("@")
+        account = user.partition(":")[0]
+        query_jid = f"{account}@{server}" if server else account
         device_response = await self._querier.query(
-            build_device_query([jid], self._new_id(), sid=self._new_id())
+            build_device_query([query_jid], self._new_id(), sid=self._new_id())
         )
         exclude = {self._own_jid} if self._own_jid else set()
         device_jids = parse_device_jids(device_response, exclude=exclude)

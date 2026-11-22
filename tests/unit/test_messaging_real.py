@@ -111,6 +111,15 @@ def test_device_query_structure() -> None:
     assert usync.attrs["mode"] == "query"
 
 
+def test_device_query_leaves_user_nodes_empty() -> None:
+    node = build_device_query([JID], "id-1", sid="sid-1")
+    usync = node.content[0]  # type: ignore[index]
+    query, listing = usync.content  # type: ignore[union-attr]
+    assert [item.tag for item in query.content] == ["devices"]  # type: ignore[union-attr]
+    # The server answers an empty list when the protocol is repeated per user.
+    assert listing.content[0].content is None  # type: ignore[union-attr,index]
+
+
 def test_parse_device_jids_skips_devices_without_key_index() -> None:
     node = device_list_node(
         [
@@ -227,6 +236,29 @@ async def test_fetcher_combines_devices_and_bundles() -> None:
     assert devices[0].signed_pre_key_id == 7
     assert devices[0].pre_key_id == 9
     assert len(querier.queries) == 2
+
+
+async def test_fetcher_asks_about_the_account_not_the_device() -> None:
+    credentials = generate_credentials()
+    querier = FakeQuerier(
+        [
+            device_list_node([(JID, 2, "8")]),
+            bundle_node(
+                DEVICE,
+                identity=b"\x01" * 32,
+                signed=b"\x02" * 32,
+                signed_id=7,
+                signature=b"\x03" * 64,
+                pre=b"\x04" * 32,
+                pre_id=9,
+            ),
+        ]
+    )
+    fetcher = UsyncDeviceFetcher(querier, credentials, id_factory=lambda: "x")
+    await fetcher.fetch("491234567890:22@s.whatsapp.net")
+
+    users = querier.queries[0].content[0].content[1].content  # type: ignore[index,union-attr]
+    assert users[0].attrs["jid"] == "491234567890@s.whatsapp.net"
 
 
 async def test_fetcher_raises_when_no_devices() -> None:

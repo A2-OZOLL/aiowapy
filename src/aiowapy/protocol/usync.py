@@ -21,14 +21,9 @@ class UsyncError(WapyError):
 
 
 def build_device_query(jids: list[str], message_id: str, *, sid: str, mode: str = "query") -> Node:
-    users = [
-        Node(
-            tag="user",
-            attrs={"jid": jid},
-            content=[Node(tag="devices", attrs={"version": DEVICE_PROTOCOL_VERSION})],
-        )
-        for jid in jids
-    ]
+    # The protocol list goes into `query` only: the reference client leaves every
+    # `user` node empty and the server ignores a query that repeats it per user.
+    users = [Node(tag="user", attrs={"jid": jid}) for jid in jids]
     return Node(
         tag="iq",
         attrs={"to": S_WHATSAPP_NET, "type": "get", "xmlns": "usync", "id": message_id},
