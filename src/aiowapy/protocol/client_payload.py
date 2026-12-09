@@ -23,6 +23,18 @@ DEFAULT_APP_VERSION = (2, 3000, 1043857760)
 DEFAULT_COMPANION_VERSION = (10, 15, 7)
 
 
+def _field_number(field: bytes) -> int:
+    """Field number of an already encoded top-level field."""
+    key = 0
+    shift = 0
+    for byte in field:
+        key |= (byte & 0x7F) << shift
+        if byte < 0x80:
+            break
+        shift += 7
+    return key >> 3
+
+
 def _app_version(version: tuple[int, int, int]) -> bytes:
     primary, secondary, tertiary = version
     return (
@@ -132,24 +144,30 @@ def build_registration_payload(
     push_name: str | None = None,
 ) -> bytes:
     """Payload for the first connection: declares the device to the server."""
+    # Field numbers in ascending order: the server rejects an out-of-order payload.
     fields = [
         varint_field_explicit(3, 0),  # passive = false
         message_field(5, encode_user_agent(version, platform=platform, country=country)),
         message_field(6, encode_web_info()),
-        varint_field_explicit(12, CONNECT_TYPE_WIFI_UNKNOWN),
-        varint_field_explicit(13, CONNECT_REASON_USER_ACTIVATED),
     ]
     if push_name:
         fields.append(bytes_field(7, push_name.encode("utf-8")))
-    fields.append(
-        message_field(
-            19,
-            encode_pairing_data(
-                credentials, version=version, os_name=os_name, device_platform=device_platform
+    fields.extend(
+        [
+            varint_field_explicit(12, CONNECT_TYPE_WIFI_UNKNOWN),
+            varint_field_explicit(13, CONNECT_REASON_USER_ACTIVATED),
+            message_field(
+                19,
+                encode_pairing_data(
+                    credentials,
+                    version=version,
+                    os_name=os_name,
+                    device_platform=device_platform,
+                ),
             ),
-        )
+            varint_field_explicit(33, 0),  # pull = false
+        ]
     )
-    fields.append(varint_field_explicit(33, 0))  # pull = false
     return b"".join(fields)
 
 
@@ -178,4 +196,4 @@ def build_login_payload(
         fields.append(bytes_field(7, push_name.encode("utf-8")))
     fields.append(varint_field_explicit(33, 1))  # pull = true
     fields.append(varint_field_explicit(41, 0))  # lidDbMigrated = false
-    return b"".join(fields)
+    return b"".join(sorted(fields, key=lambda item: _field_number(bytes(item))))
