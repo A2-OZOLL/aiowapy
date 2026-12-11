@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
@@ -16,6 +17,7 @@ from aiowapy.errors import WapyError
 from aiowapy.protocol.wabinary import Node, decode_node, encode_node
 
 DEFAULT_TIMEOUT = 30.0
+MAX_EARLY_ACKS = 1024
 
 
 class StreamError(WapyError):
@@ -50,6 +52,7 @@ class NodeStream:
         self._transport = transport
         self._pending: dict[str, asyncio.Future[Node]] = {}
         self._ack_waiters: dict[str, asyncio.Future[bool]] = {}
+        self._early_acks: OrderedDict[str, None] = OrderedDict()
         self._listeners: list[Callable[[Node], Awaitable[None] | None]] = []
         self._reader: asyncio.Task[None] | None = None
         self._closed = False
@@ -102,6 +105,9 @@ class NodeStream:
 
     async def wait_for_ack(self, message_id: str, *, timeout: float) -> bool:
         """Wait for `<ack id=...>`; a timeout returns False, not an exception."""
+        if message_id in self._early_acks:
+            del self._early_acks[message_id]
+            return True
         loop = asyncio.get_running_loop()
         waiter: asyncio.Future[bool] = loop.create_future()
         self._ack_waiters[message_id] = waiter
@@ -134,6 +140,12 @@ class NodeStream:
             if not waiter.done():
                 waiter.set_result(True)
             return
+        if node.tag == "ack" and node_id:
+            # The reader can receive an ACK before send() returns to its caller.
+            self._early_acks[node_id] = None
+            self._early_acks.move_to_end(node_id)
+            if len(self._early_acks) > MAX_EARLY_ACKS:
+                self._early_acks.popitem(last=False)
         if node.tag == "iq" and node_id and node_id in self._pending:
             future = self._pending[node_id]
             if not future.done():

@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from aiowapy.protocol.stream import NodeStream, StreamError, child, children
+from aiowapy.protocol.stream import MAX_EARLY_ACKS, NodeStream, StreamError, child, children
 from aiowapy.protocol.transport import TransportError
 from aiowapy.protocol.wabinary import Node, decode_node, encode_node
 
@@ -96,3 +96,32 @@ async def test_send_failure_is_wrapped() -> None:
     stream = NodeStream(Broken())  # type: ignore[arg-type]
     with pytest.raises(StreamError):
         await stream.send(Node(tag="iq"))
+
+
+async def test_ack_received_during_send_is_retained() -> None:
+    class ImmediateAck(FakeTransport):
+        async def send_encrypted(self, payload: bytes) -> None:
+            node = decode_node(payload)
+            await stream._dispatch(Node(tag="ack", attrs={"id": node.attrs["id"]}))
+
+    stream = NodeStream(ImmediateAck())
+    await stream.send(Node(tag="message", attrs={"id": "early"}))
+    assert await stream.wait_for_ack("early", timeout=0.01)
+    assert not await stream.wait_for_ack("other", timeout=0.01)
+    assert not await stream.wait_for_ack("early", timeout=0.01)
+
+
+async def test_ack_received_while_waiting() -> None:
+    stream = NodeStream(FakeTransport())
+    waiter = asyncio.create_task(stream.wait_for_ack("waiting", timeout=1))
+    await asyncio.sleep(0)
+    await stream._dispatch(Node(tag="ack", attrs={"id": "waiting"}))
+    assert await waiter
+
+
+async def test_unclaimed_ack_cache_is_bounded() -> None:
+    stream = NodeStream(FakeTransport())
+    for index in range(MAX_EARLY_ACKS + 1):
+        await stream._dispatch(Node(tag="ack", attrs={"id": str(index)}))
+    assert not await stream.wait_for_ack("0", timeout=0.01)
+    assert await stream.wait_for_ack(str(MAX_EARLY_ACKS), timeout=0.01)
