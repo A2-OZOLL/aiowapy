@@ -61,7 +61,7 @@ class GroupInfo:
 def participant_hash(device_jids: list[str]) -> str:
     """`phash`: the server uses it to detect a stale participant list."""
     digest = hashlib.sha256("".join(sorted(device_jids)).encode("utf-8")).digest()
-    return "2:" + base64.b64encode(digest[:6]).decode("ascii").rstrip("=")
+    return "2:" + base64.b64encode(digest).decode("ascii")[:6]
 
 
 def build_group_iq(group_jid: str, iq_type: str, content: list[Node], message_id: str) -> Node:

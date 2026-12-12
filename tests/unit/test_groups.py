@@ -189,7 +189,7 @@ def test_participant_hash_is_stable_and_sorted() -> None:
     second = participant_hash(["a@s", "b@s"])
     assert first == second
     assert first.startswith("2:")
-    assert len(first) == 10
+    assert len(first) == 8
 
 
 class FakeSessions:
