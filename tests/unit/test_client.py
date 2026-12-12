@@ -515,7 +515,11 @@ async def test_retry_from_another_chat_does_not_resend(tmp_path: Path) -> None:
         server.push(
             Node(
                 tag="receipt",
-                attrs={"id": result.message_id, "from": "499999999999@s.whatsapp.net", "type": "retry"},
+                attrs={
+                    "id": result.message_id,
+                    "from": "499999999999@s.whatsapp.net",
+                    "type": "retry",
+                },
                 content=[Node(tag="retry", attrs={"count": "1", "id": result.message_id})],
             )
         )
