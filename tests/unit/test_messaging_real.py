@@ -6,6 +6,7 @@ from aiowapy.creds import generate_credentials
 from aiowapy.crypto.primitives import generate_keypair
 from aiowapy.crypto.session import decrypt, responder_session, signal_key
 from aiowapy.crypto.signal_proto import decode_prekey
+from aiowapy.crypto.xeddsa import sign
 from aiowapy.messaging.devices import DeviceError, DeviceInfo
 from aiowapy.messaging.real import (
     StoreSignalSessions,
@@ -100,6 +101,16 @@ def bundle_node(
             )
         ],
     )
+
+
+def valid_bundle_fields() -> dict[str, bytes]:
+    identity = generate_keypair()
+    signed = b"\x02" * 32
+    return {
+        "identity": identity.public,
+        "signed": signed,
+        "signature": sign(identity.private, b"\x05" + signed, nonce=b"n" * 64),
+    }
 
 
 def test_device_query_structure() -> None:
@@ -213,15 +224,14 @@ class FakeQuerier:
 
 async def test_fetcher_combines_devices_and_bundles() -> None:
     credentials = generate_credentials()
+    fields = valid_bundle_fields()
     querier = FakeQuerier(
         [
             device_list_node([(JID, 2, "8")]),
             bundle_node(
                 DEVICE,
-                identity=b"\x01" * 32,
-                signed=b"\x02" * 32,
+                **fields,
                 signed_id=7,
-                signature=b"\x03" * 64,
                 pre=b"\x04" * 32,
                 pre_id=9,
             ),
@@ -232,7 +242,7 @@ async def test_fetcher_combines_devices_and_bundles() -> None:
 
     assert len(devices) == 1
     assert devices[0].jid == DEVICE
-    assert devices[0].identity_key == b"\x01" * 32
+    assert devices[0].identity_key == fields["identity"]
     assert devices[0].signed_pre_key_id == 7
     assert devices[0].pre_key_id == 9
     assert len(querier.queries) == 2
@@ -240,15 +250,14 @@ async def test_fetcher_combines_devices_and_bundles() -> None:
 
 async def test_fetcher_asks_about_the_account_not_the_device() -> None:
     credentials = generate_credentials()
+    fields = valid_bundle_fields()
     querier = FakeQuerier(
         [
             device_list_node([(JID, 2, "8")]),
             bundle_node(
                 DEVICE,
-                identity=b"\x01" * 32,
-                signed=b"\x02" * 32,
-                signed_id=7,
-                signature=b"\x03" * 64,
+                    **fields,
+                    signed_id=7,
                 pre=b"\x04" * 32,
                 pre_id=9,
             ),

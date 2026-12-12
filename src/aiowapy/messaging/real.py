@@ -25,6 +25,7 @@ from aiowapy.crypto.session import (
 )
 from aiowapy.crypto.session import encrypt as signal_encrypt
 from aiowapy.crypto.signal_proto import decode_prekey
+from aiowapy.crypto.xeddsa import verify as verify_xeddsa
 from aiowapy.errors import WapyError
 from aiowapy.messaging.devices import DeviceError, DeviceInfo
 from aiowapy.protocol.bundles import PreKeyBundle, build_bundle_query, parse_bundles
@@ -90,6 +91,15 @@ class UsyncDeviceFetcher:
 
     @staticmethod
     def _to_device_info(bundle: PreKeyBundle) -> DeviceInfo:
+        identity_key = bundle.identity_key
+        if len(identity_key) == 33 and identity_key[:1] == b"\x05":
+            identity_key = identity_key[1:]
+        if not verify_xeddsa(
+            identity_key,
+            b"\x05" + bundle.signed_pre_key.public,
+            bundle.signed_pre_key.signature,
+        ):
+            raise DeviceError(f"invalid signed prekey for {bundle.jid}")
         return DeviceInfo(
             jid=bundle.jid,
             identity_key=bundle.identity_key,
@@ -109,64 +119,77 @@ class StoreSignalSessions:
         self._credentials = credentials
 
     async def encrypt(self, device: DeviceInfo, plaintext: bytes) -> EncryptedDevice:
-        stored = await self._store.get_session(device.jid)
-        if stored is not None:
-            state = deserialize(stored)
+        async with self._store.session_lock(device.jid):
+            stored = await self._store.get_session(device.jid)
+            if stored is not None:
+                state = deserialize(stored)
+                message = signal_encrypt(state, plaintext)
+                await self._store.put_session(device.jid, serialize(state))
+                return EncryptedDevice(device_jid=device.jid, ciphertext=message)
+            state = initiator_session(
+                self._credentials.identity_key,
+                device.identity_key,
+                device.signed_pre_key,
+                device.pre_key,
+                signed_pre_key_id=device.signed_pre_key_id,
+                pre_key_id=device.pre_key_id,
+            )
             message = signal_encrypt(state, plaintext)
+            body = prekey_message(state, message, registration_id=self._credentials.registration_id)
             await self._store.put_session(device.jid, serialize(state))
-            return EncryptedDevice(device_jid=device.jid, ciphertext=message)
-
-        state = initiator_session(
-            self._credentials.identity_key,
-            device.identity_key,
-            device.signed_pre_key,
-            device.pre_key,
-            signed_pre_key_id=device.signed_pre_key_id,
-            pre_key_id=device.pre_key_id,
-        )
-        message = signal_encrypt(state, plaintext)
-        body = prekey_message(state, message, registration_id=self._credentials.registration_id)
-        await self._store.put_session(device.jid, serialize(state))
-        return EncryptedDevice(device_jid=device.jid, ciphertext=body, prekey=True)
+            return EncryptedDevice(device_jid=device.jid, ciphertext=body, prekey=True)
 
 
 class StoreSignalSessionsWithDecrypt(StoreSignalSessions):
     """Adds the receiving half: prekey messages create the session."""
 
     async def decrypt(self, device_jid: str, ciphertext: bytes, *, prekey: bool) -> bytes:
-        if not prekey:
+        async with self._store.session_lock(device_jid):
+            if not prekey:
+                stored = await self._store.get_session(device_jid)
+                if stored is None:
+                    raise SessionSendError(f"no session for {device_jid}")
+                state = deserialize(stored)
+                plaintext = signal_decrypt(state, ciphertext)
+                await self._store.put_session(device_jid, serialize(state))
+                return plaintext
+
+            wrapped = decode_prekey(ciphertext[1:])
+            signed = self._credentials.signed_pre_key
+            if wrapped.signed_pre_key_id != signed.key_id:
+                raise SessionSendError(
+                    f"unknown signed prekey {wrapped.signed_pre_key_id} (have {signed.key_id})"
+                )
+
+            # A retransmitted pkmsg has the same X3DH base key. Reuse its session;
+            # the one-time prekey was already consumed by the first delivery.
             stored = await self._store.get_session(device_jid)
-            if stored is None:
-                raise SessionSendError(f"no session for {device_jid}")
-            state = deserialize(stored)
-            plaintext = signal_decrypt(state, ciphertext)
+            state = deserialize(stored) if stored is not None else None
+            if state is not None and state.remote_ephemeral == wrapped.base_key:
+                plaintext = signal_decrypt(state, wrapped.message)
+                await self._store.put_session(device_jid, serialize(state))
+                return plaintext
+
+            one_time = None
+            if wrapped.pre_key_id is not None:
+                blob = await self._store.get_prekey(wrapped.pre_key_id)
+                if blob is None:
+                    raise SessionSendError(f"one-time prekey {wrapped.pre_key_id} is gone")
+                one_time = KeyPair(private=blob[:32], public=blob[32:])
+
+            state = responder_session(
+                self._credentials.identity_key,
+                signed.key_pair,
+                signed_pre_key_id=signed.key_id,
+                their_identity=wrapped.identity_key,
+                their_base_key=wrapped.base_key,
+                our_one_time_pre_key=one_time,
+            )
+            plaintext = signal_decrypt(state, wrapped.message)
+            if wrapped.pre_key_id is not None:
+                await self._store.consume_prekey(wrapped.pre_key_id)
             await self._store.put_session(device_jid, serialize(state))
             return plaintext
-
-        wrapped = decode_prekey(ciphertext[1:])
-        signed = self._credentials.signed_pre_key
-        if wrapped.signed_pre_key_id != signed.key_id:
-            raise SessionSendError(
-                f"unknown signed prekey {wrapped.signed_pre_key_id} (have {signed.key_id})"
-            )
-        one_time = None
-        if wrapped.pre_key_id is not None:
-            blob = await self._store.consume_prekey(wrapped.pre_key_id)
-            if blob is None:
-                raise SessionSendError(f"one-time prekey {wrapped.pre_key_id} is gone")
-            one_time = KeyPair(private=blob[:32], public=blob[32:])
-
-        state = responder_session(
-            self._credentials.identity_key,
-            signed.key_pair,
-            signed_pre_key_id=signed.key_id,
-            their_identity=wrapped.identity_key,
-            their_base_key=wrapped.base_key,
-            our_one_time_pre_key=one_time,
-        )
-        plaintext = signal_decrypt(state, wrapped.message)
-        await self._store.put_session(device_jid, serialize(state))
-        return plaintext
 
 
 class StreamNodeSender:

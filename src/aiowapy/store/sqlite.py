@@ -61,6 +61,8 @@ class SessionStore:
         self._path = Path(path)
         self._conn: aiosqlite.Connection | None = None
         self._lock = asyncio.Lock()
+        self._session_locks: dict[str, asyncio.Lock] = {}
+        self._session_locks_guard = asyncio.Lock()
 
     @property
     def path(self) -> Path:
@@ -70,6 +72,14 @@ class SessionStore:
         if self._conn is None:
             raise StoreNotOpenError("SessionStore is not open: call await open()")
         return self._conn
+
+    @contextlib.asynccontextmanager
+    async def session_lock(self, jid: str) -> AsyncIterator[None]:
+        """Serialize session read-modify-write operations for one device."""
+        async with self._session_locks_guard:
+            lock = self._session_locks.setdefault(jid, asyncio.Lock())
+        async with lock:
+            yield
 
     @contextlib.asynccontextmanager
     async def _tx(self, *, write: bool) -> AsyncIterator[aiosqlite.Connection]:
