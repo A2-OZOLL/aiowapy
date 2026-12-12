@@ -494,7 +494,9 @@ class EncryptedDevice:
 
 
 def enc_node(device: EncryptedDevice, *, media_type: str | None = None) -> Node:
-    attrs = {"v": "2", "type": device.enc_type, "jid": device.device_jid}
+    # Recipient routing is carried by the enclosing ``to`` node.  Baileys
+    # emits the device JID there and leaves it off the encrypted payload.
+    attrs = {"v": "2", "type": device.enc_type}
     if media_type:
         attrs["mediatype"] = media_type
     return Node(tag="enc", attrs=attrs, content=device.ciphertext)
@@ -530,7 +532,14 @@ def build_message_node(
         Node(
             tag="participants",
             attrs={},
-            content=[enc_node(device, media_type=media_type) for device in devices],
+            content=[
+                Node(
+                    tag="to",
+                    attrs={"jid": device.device_jid},
+                    content=[enc_node(device, media_type=media_type)],
+                )
+                for device in devices
+            ],
         )
     ]
     if device_identity:
@@ -600,10 +609,22 @@ def parse_incoming(node: Node) -> IncomingMessage:
 
 
 def _enc_nodes(node: Node) -> list[Node]:
-    """`<enc>` entries: ours come in `<participants>`, old captures had them inline."""
+    """Find encrypted payloads in current and legacy message stanza shapes."""
     found = children(node, "enc")
     for participants in children(node, "participants"):
         found.extend(children(participants, "enc"))
+        for recipient in children(participants, "to"):
+            recipient_jid = recipient.attrs.get("jid")
+            for enc in children(recipient, "enc"):
+                if recipient_jid and "jid" not in enc.attrs:
+                    # Keep parse_incoming's public representation unchanged;
+                    # the current wire shape moves this attribute to <to>.
+                    enc = Node(
+                        tag=enc.tag,
+                        attrs={**enc.attrs, "jid": recipient_jid},
+                        content=enc.content,
+                    )
+                found.append(enc)
     return found
 
 

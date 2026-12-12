@@ -47,7 +47,7 @@ def test_decode_text_of_non_text_payload() -> None:
 def test_enc_node_marks_prekey_messages() -> None:
     device = EncryptedDevice(device_jid="1:2@s.whatsapp.net", ciphertext=b"cipher")
     node = enc_node(device)
-    assert node.attrs == {"v": "2", "type": "msg", "jid": "1:2@s.whatsapp.net"}
+    assert node.attrs == {"v": "2", "type": "msg"}
     assert node.content == b"cipher"
     assert enc_node(EncryptedDevice("x", b"c", prekey=True)).attrs["type"] == "pkmsg"
 
@@ -62,7 +62,13 @@ def test_build_message_node_structure() -> None:
     assert isinstance(node.content, list) and len(node.content) == 1
     participants = node.content[0]
     assert participants.tag == "participants"
-    assert [item.attrs["type"] for item in participants.content] == ["msg", "pkmsg"]  # type: ignore[union-attr]
+    recipients = participants.content  # type: ignore[assignment]
+    assert [item.tag for item in recipients] == ["to", "to"]
+    assert [item.attrs["jid"] for item in recipients] == [
+        "1:2@s.whatsapp.net",
+        "1:3@s.whatsapp.net",
+    ]
+    assert [item.content[0].attrs["type"] for item in recipients] == ["msg", "pkmsg"]  # type: ignore[union-attr]
 
 
 def test_build_message_node_requires_devices() -> None:
@@ -118,7 +124,8 @@ def test_media_type_lands_on_the_enc_nodes() -> None:
     devices = [EncryptedDevice("1:2@s.whatsapp.net", b"x")]
     node = build_message_node("1@s.whatsapp.net", "id", devices, media_type="image")
     participants = node.content[0]  # type: ignore[index]
-    assert participants.content[0].attrs["mediatype"] == "image"
+    recipient = participants.content[0]  # type: ignore[index]
+    assert recipient.content[0].attrs["mediatype"] == "image"  # type: ignore[index]
 
 
 def test_incoming_reads_enc_both_inline_and_in_participants() -> None:
@@ -145,8 +152,26 @@ def test_incoming_reads_enc_both_inline_and_in_participants() -> None:
             )
         ],
     )
+    routed = Node(
+        tag="message",
+        attrs={"id": "3", "from": "2@s.whatsapp.net"},
+        content=[
+            Node(
+                tag="participants",
+                content=[
+                    Node(
+                        tag="to",
+                        attrs={"jid": "2:1@s.whatsapp.net"},
+                        content=[Node(tag="enc", attrs={"type": "msg"}, content=b"z")],
+                    )
+                ],
+            )
+        ],
+    )
     assert parse_incoming(inline).devices[0].ciphertext == b"x"
     assert parse_incoming(nested).devices[0].ciphertext == b"y"
+    assert parse_incoming(routed).devices[0].device_jid == "2:1@s.whatsapp.net"
+    assert parse_incoming(routed).devices[0].ciphertext == b"z"
 
 
 def test_device_sent_message_wraps_the_payload() -> None:

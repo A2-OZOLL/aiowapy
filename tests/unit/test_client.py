@@ -473,9 +473,9 @@ async def test_send_text_encrypts_for_every_device(tmp_path: Path) -> None:
         assert messages and messages[0].attrs["to"] == PEER
         participants = messages[0].content[0]  # type: ignore[index]
         assert participants.tag == "participants"
-        enc = participants.content[0]  # type: ignore[index,union-attr]
+        enc = participants.content[0].content[0]  # type: ignore[index,union-attr]
         assert enc.attrs["type"] == "pkmsg"
-        assert enc.attrs["jid"] == PEER_DEVICE
+        assert participants.content[0].attrs["jid"] == PEER_DEVICE  # type: ignore[index,union-attr]
         assert messages[0].attrs["phash"].startswith("2:")
     finally:
         await client.close()
@@ -973,7 +973,8 @@ async def test_send_reaction_edit_and_revoke(tmp_path: Path) -> None:
         node = server.nodes("message")[-1]
         assert node.attrs["type"] == "reaction"
         assert node.attrs["id"] == reaction.message_id
-        assert node.content[0].content[0].tag == "enc"  # type: ignore[index]
+        assert node.content[0].content[0].tag == "to"  # type: ignore[index]
+        assert node.content[0].content[0].content[0].tag == "enc"  # type: ignore[index]
 
         await client.edit_message(PEER, "M-1", "fixed")
         assert server.nodes("message")[-1].attrs["type"] == "text"
