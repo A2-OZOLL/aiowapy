@@ -15,14 +15,15 @@ from typing import Protocol
 
 from aiowapy.creds import DeviceCredentials
 from aiowapy.crypto.primitives import KeyPair
-from aiowapy.crypto.session import decrypt as signal_decrypt
 from aiowapy.crypto.session import (
+    SessionState,
     deserialize,
     initiator_session,
     prekey_message,
     responder_session,
     serialize,
 )
+from aiowapy.crypto.session import decrypt as signal_decrypt
 from aiowapy.crypto.session import encrypt as signal_encrypt
 from aiowapy.crypto.signal_proto import decode_prekey
 from aiowapy.crypto.xeddsa import verify as verify_xeddsa
@@ -164,7 +165,7 @@ class StoreSignalSessionsWithDecrypt(StoreSignalSessions):
             # A retransmitted pkmsg has the same X3DH base key. Reuse its session;
             # the one-time prekey was already consumed by the first delivery.
             stored = await self._store.get_session(device_jid)
-            state = deserialize(stored) if stored is not None else None
+            state: SessionState | None = deserialize(stored) if stored is not None else None
             if state is not None and state.remote_ephemeral == wrapped.base_key:
                 plaintext = signal_decrypt(state, wrapped.message)
                 await self._store.put_session(device_jid, serialize(state))

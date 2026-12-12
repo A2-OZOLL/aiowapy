@@ -256,8 +256,8 @@ async def test_fetcher_asks_about_the_account_not_the_device() -> None:
             device_list_node([(JID, 2, "8")]),
             bundle_node(
                 DEVICE,
-                    **fields,
-                    signed_id=7,
+                **fields,
+                signed_id=7,
                 pre=b"\x04" * 32,
                 pre_id=9,
             ),
