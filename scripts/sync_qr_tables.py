@@ -1,4 +1,4 @@
-"""Generate src/wapy/qr/tables.json from the reference `qrcode` package.
+"""Generate src/aiowapy/qr/tables.json from the reference `qrcode` package.
 
 Usage: uv run python scripts/sync_qr_tables.py
 
@@ -22,7 +22,7 @@ from qrcode.constants import (
 )
 from qrcode.util import PATTERN_POSITION_TABLE
 
-TARGET = Path(__file__).resolve().parents[1] / "src/wapy/qr/tables.json"
+TARGET = Path(__file__).resolve().parents[1] / "src/aiowapy/qr/tables.json"
 
 LEVELS = {
     "L": ERROR_CORRECT_L,

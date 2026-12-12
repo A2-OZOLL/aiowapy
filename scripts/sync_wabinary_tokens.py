@@ -1,4 +1,4 @@
-"""Generate src/wapy/protocol/wabinary/tokens.json from the reference constants.ts.
+"""Generate src/aiowapy/protocol/wabinary/tokens.json from the reference constants.ts.
 
 Usage: uv run python scripts/sync_wabinary_tokens.py
 Requires network access. The result is committed; runtime needs no network or Node.
@@ -16,7 +16,7 @@ SOURCE_URL = (
     "https://raw.githubusercontent.com/WhiskeySockets/Baileys/"
     f"{BAILEYS_COMMIT}/src/WABinary/constants.ts"
 )
-TARGET = Path(__file__).resolve().parents[1] / "src/wapy/protocol/wabinary/tokens.json"
+TARGET = Path(__file__).resolve().parents[1] / "src/aiowapy/protocol/wabinary/tokens.json"
 
 
 def fetch_source() -> str:
