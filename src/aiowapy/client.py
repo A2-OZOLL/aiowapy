@@ -1208,6 +1208,14 @@ class Client:
         if stored is None:
             logger.info("retry request for an unknown message %s", message_id)
             return
+        if chat_jid != stored.chat_jid:
+            logger.warning(
+                "ignoring retry for %s from unexpected chat %s (stored for %s)",
+                message_id,
+                chat_jid,
+                stored.chat_jid,
+            )
+            return
         if chat_jid.endswith("@g.us"):
             sender_keys = self._sender_keys
             if sender_keys is not None and self.info is not None:
@@ -1216,11 +1224,17 @@ class Client:
         else:
             user = sender_jid.split("@", 1)[0].split(":", 1)[0]
             await self._require_store().delete_sessions_for_user(user)
-        messenger = self._require_messenger()
-        messenger.invalidate(chat_jid)
         logger.info("resending %s to %s after a retry request", message_id, chat_jid)
         with contextlib.suppress(Exception):
-            await messenger.send_payload(chat_jid, stored.payload, wait_for_message=False)
+            if chat_jid.endswith("@g.us"):
+                sender = self._group_sender
+                if sender is None:
+                    return
+                await sender.send_payload(chat_jid, stored.payload, wait_for_message=False)
+            else:
+                messenger = self._require_messenger()
+                messenger.invalidate(chat_jid)
+                await messenger.send_payload(chat_jid, stored.payload, wait_for_message=False)
 
     # --------------------------------------------------------------------- helpers
 

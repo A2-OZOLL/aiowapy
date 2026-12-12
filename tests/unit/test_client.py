@@ -507,6 +507,24 @@ async def test_retry_request_resends_the_message(tmp_path: Path) -> None:
         await client.close()
 
 
+async def test_retry_from_another_chat_does_not_resend(tmp_path: Path) -> None:
+    client, server, _credentials = await connected_client(tmp_path)
+    try:
+        result = await client.send_text(PEER, "ping")
+        sent_before = len(server.nodes("message"))
+        server.push(
+            Node(
+                tag="receipt",
+                attrs={"id": result.message_id, "from": "499999999999@s.whatsapp.net", "type": "retry"},
+                content=[Node(tag="retry", attrs={"count": "1", "id": result.message_id})],
+            )
+        )
+        await asyncio.sleep(0.1)
+        assert len(server.nodes("message")) == sent_before
+    finally:
+        await client.close()
+
+
 async def test_read_receipts_reach_the_router(tmp_path: Path) -> None:
     client, server, _credentials = await connected_client(tmp_path)
     receipts: asyncio.Queue[ReceiptEvent] = asyncio.Queue()
