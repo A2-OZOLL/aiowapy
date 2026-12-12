@@ -165,10 +165,12 @@ class StoreSignalSessionsWithDecrypt(StoreSignalSessions):
             # A retransmitted pkmsg has the same X3DH base key. Reuse its session;
             # the one-time prekey was already consumed by the first delivery.
             stored = await self._store.get_session(device_jid)
-            state: SessionState | None = deserialize(stored) if stored is not None else None
-            if state is not None and state.remote_ephemeral == wrapped.base_key:
-                plaintext = signal_decrypt(state, wrapped.message)
-                await self._store.put_session(device_jid, serialize(state))
+            received_state: SessionState | None = (
+                deserialize(stored) if stored is not None else None
+            )
+            if received_state is not None and received_state.remote_ephemeral == wrapped.base_key:
+                plaintext = signal_decrypt(received_state, wrapped.message)
+                await self._store.put_session(device_jid, serialize(received_state))
                 return plaintext
 
             one_time = None
