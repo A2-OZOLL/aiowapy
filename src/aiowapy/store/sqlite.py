@@ -261,9 +261,14 @@ class SessionStore:
 
     async def delete_sessions_for_user(self, user: str) -> None:
         """Drop every device session of one account, e.g. after a retry request."""
+        account = user if "@" in user else f"{user}@s.whatsapp.net"
+        account_name = account.split("@", 1)[0]
         async with self._tx(write=True) as conn:
-            await conn.execute("DELETE FROM sessions WHERE jid LIKE ?", (f"{user}:%",))
-            await conn.execute("DELETE FROM sessions WHERE jid = ?", (user,))
+            await conn.execute(
+                "DELETE FROM sessions WHERE jid LIKE ?",
+                (f"{account_name}:%@s.whatsapp.net",),
+            )
+            await conn.execute("DELETE FROM sessions WHERE jid = ?", (account,))
 
     async def get_identity(self, jid: str) -> bytes | None:
         async with self._tx(write=False) as conn:

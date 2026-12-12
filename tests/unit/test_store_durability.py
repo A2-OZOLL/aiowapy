@@ -91,3 +91,18 @@ async def test_close_is_idempotent(tmp_path: Path) -> None:
     await store.open()
     await store.close()
     await store.close()
+
+
+async def test_delete_sessions_for_user_includes_primary_device(tmp_path: Path) -> None:
+    store = SessionStore(tmp_path / "bot.session")
+    await store.open()
+    try:
+        await store.put_session("491111111111@s.whatsapp.net", b"primary")
+        await store.put_session("491111111111:2@s.whatsapp.net", b"device")
+        await store.put_session("491111111111:2@c.us", b"other-domain")
+        await store.delete_sessions_for_user("491111111111")
+        assert await store.get_session("491111111111@s.whatsapp.net") is None
+        assert await store.get_session("491111111111:2@s.whatsapp.net") is None
+        assert await store.get_session("491111111111:2@c.us") == b"other-domain"
+    finally:
+        await store.close()
