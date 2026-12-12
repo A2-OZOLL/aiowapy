@@ -14,7 +14,7 @@ from aiowapy.events import (
 from aiowapy.router import F, Router
 from aiowapy.session import ClientSession, SessionError, SessionState
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "ChatStateEvent",
