@@ -69,10 +69,12 @@ local function open_code(index)
     state.index = index
 
     vim.api.nvim_set_current_win(state.old_win)
+    vim.cmd("silent! diffoff!")
     pcall(vim.cmd, "silent edit! " .. vim.fn.fnameescape(file.old))
     vim.cmd("diffthis")
 
     vim.api.nvim_set_current_win(state.new_win)
+    vim.cmd("silent! diffoff!")
     pcall(vim.cmd, "silent edit! " .. vim.fn.fnameescape(file.path))
     vim.cmd("diffthis")
     vim.wo[state.new_win].number = true
@@ -379,3 +381,5 @@ function _G.ReviewSetup(manifest_path)
         end,
     })
 end
+
+return M
