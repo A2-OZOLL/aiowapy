@@ -107,7 +107,7 @@ async def test_message_carries_the_encoded_text() -> None:
 
     messenger, sender, _ = build([make_device("1:1@s.whatsapp.net")])
     await messenger.send_text(JID, "hello")
-    enc = sender.sent[0].content[0].content[0]  # type: ignore[index]
+    enc = sender.sent[0].content[0].content[0].content[0]  # type: ignore[index]
     assert isinstance(enc.content, bytes)
     assert enc.content.startswith(b"cipher-")
     # the encrypted payload is a Message protobuf, not the raw text
