@@ -103,6 +103,21 @@ def test_download_url_requires_absolute_path() -> None:
         download_url("h1", sample_info(direct_path="relative"))
 
 
+@pytest.mark.parametrize("media_type", ["md-msg-hist", "md-app-state"])
+def test_download_sync_media_uses_direct_path(media_type: str) -> None:
+    info = sample_info(media_type=media_type)
+    assert download_url("h1", info) == f"https://h1{info.direct_path}"
+
+
+def test_download_url_without_query_string() -> None:
+    from urllib.parse import parse_qs, urlsplit
+
+    info = sample_info(direct_path="/v/t62/blob")
+    url = urlsplit(download_url("h1", info))
+    assert url.path == info.direct_path
+    assert parse_qs(url.query)["mms-type"] == ["image"]
+
+
 def test_image_message_roundtrip() -> None:
     info = sample_info(caption="look", width=100, height=50, media_key_timestamp=1700000000)
     parsed = parse_message(encode_media(info))

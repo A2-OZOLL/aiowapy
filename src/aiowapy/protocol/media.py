@@ -45,6 +45,8 @@ MMS_TYPES: dict[str, str] = {
     MEDIA_PTT: "audio",
     MEDIA_DOCUMENT: "document",
     MEDIA_STICKER: "sticker",
+    "md-msg-hist": "md-app-state",
+    "md-app-state": "md-app-state",
 }
 
 # Message protobuf field that carries each attachment type.
@@ -105,10 +107,15 @@ def upload_url(connection: MediaConnection, info: MediaInfo) -> str:
 
 
 def download_url(host: str, info: MediaInfo) -> str:
+    if info.media_type in {"md-msg-hist", "md-app-state"}:
+        if not info.direct_path.startswith("/"):
+            raise MediaError(f"direct path must start with a slash: {info.direct_path!r}")
+        return f"https://{host}{info.direct_path}"
     mms_type = MMS_TYPES.get(info.media_type)
     if mms_type is None:
         raise MediaError(f"unknown media type: {info.media_type!r}")
     if not info.direct_path.startswith("/"):
         raise MediaError(f"direct path must start with a slash: {info.direct_path!r}")
     token = base64.urlsafe_b64encode(info.file_enc_sha256).decode("ascii")
-    return f"https://{host}{info.direct_path}&hash={token}&mms-type={mms_type}&__wa-mms="
+    separator = "&" if "?" in info.direct_path else "?"
+    return f"https://{host}{info.direct_path}{separator}hash={token}&mms-type={mms_type}&__wa-mms="
