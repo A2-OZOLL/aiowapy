@@ -321,3 +321,32 @@ def test_filter_error_does_not_swallow_the_event() -> None:
         raise AssertionError("must not run")
 
     assert router._handlers
+
+
+async def test_router_registration_changes_apply_on_next_dispatch() -> None:
+    router = Router()
+    calls: list[str] = []
+    swapped = False
+
+    async def replacement(event: MessageEvent) -> None:
+        calls.append(f"replacement:{event.text}")
+
+    async def second(event: MessageEvent) -> None:
+        calls.append(f"second:{event.text}")
+
+    @router.message()
+    async def first(event: MessageEvent) -> None:
+        nonlocal swapped
+        calls.append(f"first:{event.text}")
+        if not swapped:
+            swapped = True
+            router.remove(second)
+            router.message()(replacement)
+
+    router.message()(second)
+
+    assert await router.dispatch(message("one")) == 2
+    assert calls == ["first:one", "second:one"]
+
+    assert await router.dispatch(message("two")) == 2
+    assert calls == ["first:one", "second:one", "first:two", "replacement:two"]
