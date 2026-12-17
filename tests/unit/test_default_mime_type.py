@@ -22,7 +22,6 @@ from aiowapy.protocol.media import (
         (MEDIA_PTT, "audio/ogg; codecs=opus"),
         (MEDIA_DOCUMENT, "application/octet-stream"),
         (MEDIA_STICKER, "image/webp"),
-        ("sticker", "image/webp"),
         ("unknown-media", "application/octet-stream"),
         ("", "application/octet-stream"),
     ],
