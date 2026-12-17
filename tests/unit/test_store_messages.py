@@ -129,6 +129,37 @@ async def test_delete_messages_keeps_the_peer(store: SessionStore) -> None:
     assert await store.get_peer(CHAT) is not None
 
 
+async def test_delete_messages_clears_reactions_for_chat_only(tmp_path: Path) -> None:
+    path = tmp_path / "bot.session"
+    first = SessionStore(path)
+    await first.open()
+    try:
+        await first.upsert_peer(CHAT, "user", push_name="Alice")
+        await first.upsert_peer(GROUP, "group", subject="Team")
+        await first.save_message(CHAT, "SHARED", timestamp=1, text="hello")
+        await first.save_message(GROUP, "SHARED", timestamp=2, text="group hello")
+        await first.set_reaction(CHAT, "SHARED", CHAT, "\U0001f44d", timestamp=3)
+        await first.set_reaction(GROUP, "SHARED", CHAT, "\u2764\ufe0f", timestamp=4)
+
+        await first.delete_messages(CHAT)
+        await first.delete_messages(CHAT)
+    finally:
+        await first.close()
+
+    reopened = SessionStore(path)
+    await reopened.open()
+    try:
+        assert await reopened.get_messages(CHAT) == []
+        assert await reopened.list_reactions(CHAT, "SHARED") == []
+        assert await reopened.get_peer(CHAT) is not None
+        assert len(await reopened.get_messages(GROUP)) == 1
+        group_reactions = await reopened.list_reactions(GROUP, "SHARED")
+        assert len(group_reactions) == 1
+        assert group_reactions[0]["text"] == "\u2764\ufe0f"
+    finally:
+        await reopened.close()
+
+
 async def test_peer_survives_reopening(tmp_path: Path) -> None:
     path = tmp_path / "bot.session"
     first = SessionStore(path)
