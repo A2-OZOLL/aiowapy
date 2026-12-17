@@ -587,6 +587,26 @@ async def test_presence_and_typing_helpers(tmp_path: Path) -> None:
         await client.close()
 
 
+async def test_send_typing_recording_audio_and_stopped_states(tmp_path: Path) -> None:
+    client, server, _credentials = await connected_client(tmp_path)
+    try:
+        await client.send_typing(PEER, composing=True, media="audio")
+        await client.send_typing(PEER, composing=False)
+        await client.send_typing(PEER, composing=False, media="audio")
+
+        chatstates = server.nodes("chatstate")
+        assert len(chatstates) == 3
+        assert [node.attrs["to"] for node in chatstates] == [PEER, PEER, PEER]
+
+        children = [node.content[0] for node in chatstates]  # type: ignore[index]
+        assert [item.tag for item in children] == ["composing", "paused", "paused"]
+        assert children[0].attrs == {"media": "audio"}
+        assert "media" not in children[1].attrs
+        assert "media" not in children[2].attrs
+    finally:
+        await client.close()
+
+
 async def test_connected_and_disconnected_events(tmp_path: Path) -> None:
     credentials = generate_credentials()
     server = FakeServer()
