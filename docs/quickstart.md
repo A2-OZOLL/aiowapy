@@ -1,5 +1,35 @@
 # Quick start
 
+## Try it offline first (optional)
+
+If you want to try `aiowapy` without a WhatsApp account or pairing a phone, clone the
+repository and run `examples/offline_demo.py` against a fresh, disposable session path:
+
+```bash
+git clone https://github.com/Yarfer800/aiowapy
+cd aiowapy
+uv sync --group dev
+uv run python examples/offline_demo.py /tmp/aiowapy-demo.session
+```
+
+Pass a path that does not exist yet: the script opens the SQLite session file with
+`exist_ok=False` and exits with status `1` if the file already exists (for example on a
+second run with the same path). Remove `/tmp/aiowapy-demo.session` or choose a new filename
+before running it again.
+
+After connecting and handling a simulated `/ping` from the scripted peer, the demo prints
+its reply acknowledgement and session summary, including:
+
+```text
+  -> pong (acked=True, id=...)
+  session: 2 messages stored in aiowapy-demo.session
+```
+
+Because `examples/offline_demo.py` uses an in-memory `ScriptedServer`, it does **not**
+exercise device pairing (QR or pairing code), the Noise handshake, a live WebSocket
+connection, or WhatsApp server validation — only the Signal session setup, WABinary
+stanzas, router dispatch, and local `.session` SQLite storage run locally.
+
 ## 1. Link the device
 
 A companion device has to be linked once. Two ways, both in `aiowapy.session`.
