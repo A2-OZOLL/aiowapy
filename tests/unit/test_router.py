@@ -37,6 +37,46 @@ async def test_text_filter_rejects_other_events() -> None:
     assert seen == []
 
 
+async def test_text_filter_equals_and_endswith() -> None:
+    equals_filter = F.text.equals("ping")
+    endswith_filter = F.text.endswith(".pdf")
+
+    receipt = ReceiptEvent(
+        chat_jid="1@s", sender_jid="1@s", message_ids=("M1",), receipt_type="delivered"
+    )
+
+    assert equals_filter(message("ping")) is True
+    assert equals_filter(message("ping!")) is False
+    assert equals_filter(message("a ping")) is False
+    assert equals_filter(message(None)) is False
+    assert equals_filter(receipt) is False
+
+    assert endswith_filter(message("report.pdf")) is True
+    assert endswith_filter(message("report.pdf.bak")) is False
+    assert endswith_filter(message("pdf")) is False
+    assert endswith_filter(message(None)) is False
+    assert endswith_filter(receipt) is False
+
+    router = Router()
+    matched: list[tuple[str, str]] = []
+
+    @router.message(F.text.equals("ping"))
+    async def on_exact(event: MessageEvent) -> None:
+        matched.append(("equals", event.text or ""))
+
+    @router.message(F.text.endswith(".pdf"))
+    async def on_suffix(event: MessageEvent) -> None:
+        matched.append(("endswith", event.text or ""))
+
+    assert await router.dispatch(message("ping")) == 1
+    assert await router.dispatch(message("ping pong")) == 0
+    assert await router.dispatch(message("report.pdf")) == 1
+    assert await router.dispatch(message("report.pdf.bak")) == 0
+    assert await router.dispatch(message(None)) == 0
+    assert await router.dispatch(receipt) == 0
+    assert matched == [("equals", "ping"), ("endswith", "report.pdf")]
+
+
 async def test_filters_combine() -> None:
     router = Router()
     seen: list[str] = []
