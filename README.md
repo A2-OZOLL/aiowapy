@@ -5,6 +5,8 @@
 [![PyPI](https://img.shields.io/pypi/v/aiowapy.svg)](https://pypi.org/project/aiowapy/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/aiowapy/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
+[![Good first issues](https://img.shields.io/github/issues/Yarfer800/aiowapy/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 An asynchronous WhatsApp Multi-Device client for Python: a native implementation of the
 protocol (Noise + Signal + WABinary), no official Cloud API involved.
