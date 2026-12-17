@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from aiowapy.events import MessageEvent, ReceiptEvent
+import asyncio
+
+import pytest
+
+from aiowapy.events import AnyEvent, MessageEvent, ReceiptEvent
 from aiowapy.router import F, Router
 
 
@@ -254,6 +258,57 @@ async def test_custom_filter_and_message_id() -> None:
     await router.dispatch(message("hi", message_id="M2"))
     await router.dispatch(message("hi", message_id="M1"))
     assert seen == ["M1"]
+
+
+@pytest.mark.parametrize(("fail_filter", "expected"), [(True, 1), (False, 2)])
+async def test_broken_error_hook_does_not_stop_dispatch(
+    fail_filter: bool, expected: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    router = Router()
+    seen: list[MessageEvent] = []
+    errors: list[BaseException] = []
+    event = message("private payload")
+
+    def report(exc: BaseException, current: AnyEvent) -> None:
+        errors.append(exc)
+        raise ValueError(current)
+
+    def predicate(current: AnyEvent) -> bool:
+        if fail_filter:
+            raise LookupError(current)
+        return True
+
+    router.on_error = report
+
+    @router.message(F.custom(predicate))
+    async def broken(current: MessageEvent) -> None:
+        raise RuntimeError(current)
+
+    router.message()(seen.append)
+    assert await router.dispatch(event) == expected
+    assert seen == [event]
+    assert len(errors) == 1
+    assert type(errors[0]) is (LookupError if fail_filter else RuntimeError)
+    assert type(errors[0]).__name__ in caplog.text
+    assert "ValueError" in caplog.text
+    assert "on_error" in caplog.text
+    assert "private payload" not in caplog.text
+
+
+async def test_error_hook_cancellation_propagates() -> None:
+    router = Router()
+
+    def cancel(exc: BaseException, current: AnyEvent) -> None:
+        raise asyncio.CancelledError
+
+    router.on_error = cancel
+
+    @router.message()
+    async def broken(event: MessageEvent) -> None:
+        raise RuntimeError
+
+    with pytest.raises(asyncio.CancelledError):
+        await router.dispatch(message())
 
 
 def test_filter_error_does_not_swallow_the_event() -> None:
