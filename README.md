@@ -175,6 +175,10 @@ Not implemented: calls, channels (newsletters), statuses, polls and buttons,
 LID-based encryption (LID mappings are stored and exposed, but sessions still start
 on phone-number devices).
 
+## Contributing
+
+New contributors are welcome. Start with the [contributor guide](CONTRIBUTING.md) for setup and checks, then pick a starter task from [good first issues](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [help wanted issues](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Please comment on the issue before starting so work is not duplicated.
+
 ## License
 
 MIT.
