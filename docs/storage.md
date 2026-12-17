@@ -59,6 +59,31 @@ await client.save_message(chat_jid, message_id, "hello", sender_jid=jid, timesta
 pairs = await client.reactions(chat_jid, message_id)   # [(sender_jid, emoji), ...]
 ```
 
+## Address mappings (PN and LID)
+
+WhatsApp accounts can have both a phone-number JID (`...@s.whatsapp.net`) and a linked
+identifier (`...@lid`). When your phone sends address mappings (for example during
+history sync), they are stored in `lid_mappings` and can be queried locally in either
+direction:
+
+```python
+lid = await client.lid_for("49123456789@s.whatsapp.net")
+if lid is None:
+    print("no LID recorded yet for this phone number")
+
+pn = await client.pn_for("100000000000001@lid")
+if pn is not None:
+    print("phone JID:", pn)
+```
+
+Both `Client.lid_for` and `Client.pn_for` perform a **local SQLite lookup** in the
+`.session` file — they never send a network request to WhatsApp, so either call returns
+`None` until the phone supplies that mapping.
+
+Note that LID-based encryption is **not** implemented yet: Signal sessions still run
+against phone-number device JIDs (see
+[Protocol and limitations](protocol.md#not-implemented)).
+
 ## History sync
 
 WhatsApp sends history to a new device in encrypted chunks announced by a protocol
