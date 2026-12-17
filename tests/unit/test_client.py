@@ -1078,3 +1078,23 @@ async def test_incoming_history_chunk_is_stored(tmp_path: Path) -> None:
         assert history[0].timestamp == 1234
     finally:
         await client.close()
+
+
+async def test_download_stored_rejects_text_only_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _server, _credentials = await connected_client(tmp_path)
+    try:
+        await client.save_message(PEER, "TEXT-1", "plain text", sender_jid=PEER, timestamp=1000)
+        stored = await client.get_message(PEER, "TEXT-1")
+        assert stored is not None
+        assert stored.media is None
+
+        async def unexpected_download(*_args: object, **_kwargs: object) -> bytes:
+            raise AssertionError("download_media should not be called for a text-only message")
+
+        monkeypatch.setattr(client, "download_media", unexpected_download)
+        with pytest.raises(ClientError, match="no attachment"):
+            await client.download_stored(stored)
+    finally:
+        await client.close()
