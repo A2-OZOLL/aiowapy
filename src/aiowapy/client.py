@@ -693,11 +693,23 @@ class Client:
         )
 
     async def get_chat_history(
-        self, chat_jid: str, limit: int = 100, *, before_timestamp: int | None = None
+        self,
+        chat_jid: str,
+        limit: int = 100,
+        *,
+        before_timestamp: int | None = None,
+        before_message_id: str | None = None,
     ) -> list[StoredMessage]:
-        """Messages of one chat from the session file, newest first."""
+        """Messages of one chat from the session file, newest first.
+
+        Pass both `before_timestamp` and `before_message_id` from the last item of a
+        page to continue without skipping tied-timestamp messages.
+        """
         rows = await self._require_store().get_messages(
-            chat_jid, limit=limit, before_timestamp=before_timestamp
+            chat_jid,
+            limit=limit,
+            before_timestamp=before_timestamp,
+            before_message_id=before_message_id,
         )
         return [self._stored_message(row) for row in rows]
 

@@ -455,14 +455,25 @@ class SessionStore:
         return None if row is None else dict(row)
 
     async def get_messages(
-        self, chat_jid: str, *, limit: int = 100, before_timestamp: int | None = None
+        self,
+        chat_jid: str,
+        *,
+        limit: int = 100,
+        before_timestamp: int | None = None,
+        before_message_id: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Newest first; `before_timestamp` walks towards older messages."""
+        """Newest first; `before_timestamp` and optional `before_message_id` walk older rows."""
+        if before_message_id is not None and before_timestamp is None:
+            raise ValueError("before_message_id requires before_timestamp")
         query = "SELECT * FROM messages WHERE chat_jid = ?"
         params: list[object] = [chat_jid]
         if before_timestamp is not None:
-            query += " AND timestamp < ?"
-            params.append(before_timestamp)
+            if before_message_id is not None:
+                query += " AND (timestamp < ? OR (timestamp = ? AND message_id < ?))"
+                params.extend((before_timestamp, before_timestamp, before_message_id))
+            else:
+                query += " AND timestamp < ?"
+                params.append(before_timestamp)
         query += " ORDER BY timestamp DESC, message_id DESC LIMIT ?"
         params.append(limit)
         async with self._tx(write=False) as conn:
