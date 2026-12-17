@@ -552,6 +552,8 @@ class SessionStore:
     async def delete_messages(self, chat_jid: str) -> None:
         async with self._tx(write=True) as conn:
             await conn.execute("DELETE FROM messages WHERE chat_jid = ?", (chat_jid,))
+            # Reactions have no foreign-key cascade onto messages, so clear them here.
+            await conn.execute("DELETE FROM reactions WHERE chat_jid = ?", (chat_jid,))
 
     async def delete_group(self, jid: str) -> None:
         async with self._tx(write=True) as conn:
