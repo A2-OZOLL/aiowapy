@@ -89,9 +89,34 @@ async def echo(event: MessageEvent) -> None:
 
 ## Lifecycle notes
 
-- **Reconnect** is automatic: dropped sockets and `stream:error 515` are retried with
-  exponential backoff. A `401/403/409` while connected stops the client — the device
-  was revoked and re-pairing is a user decision.
+- **Reconnect** is automatic by default (`reconnect=True`): dropped sockets, keepalive
+  timeouts, and `stream:error 515` restarts are retried with exponential backoff starting
+  at `reconnect_delay=1.0` seconds and doubling after each attempt up to
+  `max_reconnect_delay=30.0` seconds. Both delay parameters are in seconds.
+
+  If you run the bot under your own process supervisor (such as `systemd` or a container
+  orchestrator), disable built-in retries with `reconnect=False` so a dropped socket
+  dispatches `DisconnectedEvent` and lets `client.run()` exit:
+
+  ```python
+  client = Client("bot.session", reconnect=False)
+  ```
+
+  To keep automatic retries with a custom capped backoff (for example, starting at 2
+  seconds and capping at 60 seconds):
+
+  ```python
+  client = Client(
+      "bot.session",
+      reconnect_delay=2.0,
+      max_reconnect_delay=60.0,
+  )
+  ```
+
+  A **dropped socket** (network loss or `stream:error 515`) follows the `reconnect`
+  setting above. A **revoked device** (`stream:error` `401`/`403`/`409` while connected,
+  or `LoggedOutError` during login) always stops the client even when `reconnect=True` —
+  re-pairing is a user decision.
 - **Keepalive** is a node-level `<iq xmlns="w:p"><ping/></iq>` every 30 seconds; the
   connection counts as dead after 35 seconds of silence.
 - **Session file** is created with `0600` permissions. It contains the private keys:
