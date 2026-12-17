@@ -23,6 +23,7 @@ from aiowapy.crypto.xeddsa import sign
 from aiowapy.events import MessageEvent
 from aiowapy.protocol.messages import encode_text
 from aiowapy.protocol.prekeys import pack_key_pair
+from aiowapy.protocol.stream import child
 from aiowapy.protocol.wabinary import Node, decode_node, encode_node
 from aiowapy.store import SessionStore
 
@@ -69,7 +70,7 @@ class ScriptedServer:
         xmlns = node.attrs.get("xmlns")
         if xmlns == "usync":
             self.push(self._devices(node))
-        elif xmlns == "encrypt" and node.attrs.get("type") == "get":
+        elif xmlns == "encrypt" and node.attrs.get("type") == "get" and child(node, "key"):
             self.push(self._bundles(node))
         elif node.tag == "iq":
             self.push(Node(tag="iq", attrs={"id": node.attrs.get("id", ""), "type": "result"}))
@@ -208,8 +209,12 @@ def incoming_ping(server: ScriptedServer, seeded: Seeded) -> Node:
 
 async def main() -> int:
     path = Path(sys.argv[1] if len(sys.argv) > 1 else "demo.session")
-    if path.exists():
-        path.unlink()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        print(f"{path} already exists. Choose a new path for the demo.", file=sys.stderr)
+        return 1
     seeded = await seed(path)
     server = ScriptedServer()
     client = Client(path, transport_factory=lambda: server, push_name="aiowapy")
