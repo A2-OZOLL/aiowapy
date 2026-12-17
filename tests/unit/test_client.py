@@ -405,6 +405,34 @@ async def test_history_paging(tmp_path: Path) -> None:
         await client.close()
 
 
+async def test_history_paging_with_tied_timestamps(tmp_path: Path) -> None:
+    client, _server, _credentials = await connected_client(tmp_path)
+    try:
+        for message_id in ("M1", "M2", "M3"):
+            await client.save_message(PEER, message_id, message_id, timestamp=100)
+        await client.save_message(PEER, "M0", "M0", timestamp=99)
+
+        seen: list[str] = []
+        before_timestamp: int | None = None
+        before_message_id: str | None = None
+        while True:
+            page = await client.get_chat_history(
+                PEER,
+                limit=2,
+                before_timestamp=before_timestamp,
+                before_message_id=before_message_id,
+            )
+            if not page:
+                break
+            seen.extend(message.message_id for message in page)
+            before_timestamp = page[-1].timestamp
+            before_message_id = page[-1].message_id
+
+        assert seen == ["M3", "M2", "M1", "M0"]
+    finally:
+        await client.close()
+
+
 async def test_incoming_text_reaches_the_router(tmp_path: Path) -> None:
     client, server, credentials = await connected_client(tmp_path)
     received: asyncio.Queue[MessageEvent] = asyncio.Queue()

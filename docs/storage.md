@@ -33,9 +33,14 @@ history = await client.get_chat_history(chat_jid, limit=50)
 for message in history:                   # newest first
     print(message.timestamp, message.sender_jid, message.text, message.outgoing)
 
-older = await client.get_chat_history(
-    chat_jid, limit=50, before_timestamp=history[-1].timestamp
-)
+if history:
+    last = history[-1]
+    older = await client.get_chat_history(
+        chat_jid,
+        limit=50,
+        before_timestamp=last.timestamp,
+        before_message_id=last.message_id,
+    )
 
 one = await client.get_message(chat_jid, message_id)
 ```

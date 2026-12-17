@@ -77,6 +77,37 @@ async def test_messages_support_paging_and_limit(store: SessionStore) -> None:
     assert [row["message_id"] for row in page] == ["M2", "M1"]
 
 
+async def test_messages_page_losslessly_across_tied_timestamps(store: SessionStore) -> None:
+    await store.save_message(CHAT, "A", timestamp=100, text="1")
+    await store.save_message(CHAT, "B", timestamp=100, text="2")
+    await store.save_message(CHAT, "C", timestamp=100, text="3")
+    await store.save_message(CHAT, "OLD-2", timestamp=99, text="4")
+    await store.save_message(CHAT, "OLD-1", timestamp=98, text="5")
+
+    seen: list[str] = []
+    before_timestamp: int | None = None
+    before_message_id: str | None = None
+    while True:
+        page = await store.get_messages(
+            CHAT,
+            limit=2,
+            before_timestamp=before_timestamp,
+            before_message_id=before_message_id,
+        )
+        if not page:
+            break
+        seen.extend(row["message_id"] for row in page)
+        before_timestamp = page[-1]["timestamp"]
+        before_message_id = page[-1]["message_id"]
+
+    assert seen == ["C", "B", "A", "OLD-2", "OLD-1"]
+
+
+async def test_get_messages_rejects_message_cursor_without_timestamp(store: SessionStore) -> None:
+    with pytest.raises(ValueError, match="before_timestamp"):
+        await store.get_messages(CHAT, before_message_id="M1")
+
+
 async def test_message_saved_twice_is_updated(store: SessionStore) -> None:
     await store.save_message(CHAT, "M1", timestamp=1, text="first", outgoing=False)
     await store.save_message(CHAT, "M1", timestamp=1, text="edited", outgoing=True)
