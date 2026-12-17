@@ -153,8 +153,19 @@ async def test_lid_mappings(store: SessionStore) -> None:
     assert await store.get_lid(CHAT) == "11111@lid"
     assert await store.get_pn("11111@lid") == CHAT
     assert await store.list_lid_mappings() == {CHAT: "11111@lid"}
+    assert await store.get_lid("99999@s.whatsapp.net") is None
+
+
+async def test_replacing_lid_mapping_preserves_other_mappings(store: SessionStore) -> None:
+    other = "55555@s.whatsapp.net"
+    await store.put_lid_mapping(CHAT, "11111@lid")
+    await store.put_lid_mapping(other, "33333@lid")
+    assert await store.get_pn("11111@lid") == CHAT
 
     await store.put_lid_mapping(CHAT, "22222@lid")
+
     assert await store.get_lid(CHAT) == "22222@lid"
     assert await store.get_pn("11111@lid") is None
-    assert await store.get_lid("99999@s.whatsapp.net") is None
+    assert await store.get_pn("22222@lid") == CHAT
+    assert await store.get_pn("33333@lid") == other
+    assert await store.list_lid_mappings() == {CHAT: "22222@lid", other: "33333@lid"}
