@@ -177,6 +177,15 @@ class Router:
 
     def _report(self, exc: BaseException, event: AnyEvent) -> None:
         if self.on_error is not None:
-            self.on_error(exc, event)
+            try:
+                self.on_error(exc, event)
+            except Exception as hook_error:
+                # Either exception's message may include the event payload.
+                logger.error(
+                    "on_error raised %s while reporting %s for %s",
+                    type(hook_error).__name__,
+                    type(exc).__name__,
+                    type(event).__name__,
+                )
         else:
             logger.exception("handler failed for %s", type(event).__name__, exc_info=exc)
