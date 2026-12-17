@@ -100,3 +100,22 @@ library drops the broken session and resends the stored payload from its outbox.
 
 `router.on_error` receives `(exception, event)`; without it the traceback is logged. One
 broken handler never silences the rest.
+
+## Removing a temporary handler
+
+Register a named handler with `router.on(...)` called directly, keep the
+function object, and pass the same object to `router.remove(...)` when it is
+no longer needed:
+
+```python
+async def temporary(event: MessageEvent) -> None:
+    print(event.text)
+
+client.router.on(MessageEvent)(temporary)
+# ... later, e.g. after the expected reply arrived ...
+client.router.remove(MessageEvent, temporary)
+```
+
+`remove` returns `True` when a handler was removed and `False` when that
+function was not registered for the event type. Removing a handler does not
+affect other handlers registered for the same event.
