@@ -115,6 +115,55 @@ async def test_negation_and_or() -> None:
     assert not_admin == ["y"]
 
 
+def test_composed_filters_short_circuit() -> None:
+    event = message("hi")
+
+    def make_recorder(calls: list[str], name: str, result: bool):
+        def predicate(_event: object) -> bool:
+            calls.append(name)
+            return result
+
+        return F.custom(predicate)
+
+    # False AND right -> short-circuits, skipping right.
+    calls: list[str] = []
+    assert (make_recorder(calls, "left", False) & make_recorder(calls, "right", True))(
+        event
+    ) is False
+    assert calls == ["left"]
+
+    # True AND right -> evaluates both in order.
+    calls = []
+    assert (make_recorder(calls, "left", True) & make_recorder(calls, "right", True))(event) is True
+    assert calls == ["left", "right"]
+
+    calls = []
+    assert (make_recorder(calls, "left", True) & make_recorder(calls, "right", False))(
+        event
+    ) is False
+    assert calls == ["left", "right"]
+
+    # True OR right -> short-circuits, skipping right.
+    calls = []
+    assert (make_recorder(calls, "left", True) | make_recorder(calls, "right", False))(
+        event
+    ) is True
+    assert calls == ["left"]
+
+    # False OR right -> evaluates both in order.
+    calls = []
+    assert (make_recorder(calls, "left", False) | make_recorder(calls, "right", True))(
+        event
+    ) is True
+    assert calls == ["left", "right"]
+
+    calls = []
+    assert (make_recorder(calls, "left", False) | make_recorder(calls, "right", False))(
+        event
+    ) is False
+    assert calls == ["left", "right"]
+
+
 async def test_event_type_is_respected() -> None:
     router = Router()
     seen: list[str] = []
