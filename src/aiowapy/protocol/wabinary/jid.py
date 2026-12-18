@@ -51,8 +51,11 @@ def jid_decode(jid: str | None) -> FullJid | None:
     user_combined = jid[:separator]
     user_agent, _, device_raw = user_combined.partition(":")
     user, _, agent_raw = user_agent.partition("_")
-    device = int(device_raw) if device_raw else None
-    agent = int(agent_raw) if agent_raw else None
+    try:
+        device = int(device_raw) if device_raw else None
+        agent = int(agent_raw) if agent_raw else None
+    except ValueError:
+        return None
     if server == "lid":
         domain_type = WA_DOMAIN_LID
     elif server == "hosted":
