@@ -178,6 +178,22 @@ async def test_device_cache_serves_repeat_calls() -> None:
     assert fetcher.calls == 1
 
 
+async def test_device_cache_returns_independent_lists() -> None:
+    original = [make_device("1:1@s.whatsapp.net"), make_device("1:2@s.whatsapp.net")]
+    fetcher = FakeFetcher(original)
+    resolver = CachedDeviceResolver(fetcher, clock=lambda: 0.0)
+
+    first = await resolver.devices(JID)
+    first.reverse()
+    second = await resolver.devices(JID)
+    assert second == original
+
+    second.clear()
+    third = await resolver.devices(JID)
+    assert third == original
+    assert fetcher.calls == 1
+
+
 async def test_device_cache_expires() -> None:
     fetcher = FakeFetcher([make_device("1:1@s.whatsapp.net")])
     clock = [0.0]
