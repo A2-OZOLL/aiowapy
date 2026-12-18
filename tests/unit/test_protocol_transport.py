@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from aiowapy.protocol.noise import INTRO_MAGIC
@@ -83,6 +85,9 @@ class FakeSocket:
             raise ConnectionError("closed")
         return self._messages.pop(0)
 
+    async def close(self) -> None:
+        self._messages.clear()
+
 
 async def test_transport_keeps_frames_coalesced_in_one_message() -> None:
     from aiowapy.protocol.transport import WhatsAppTransport
@@ -93,3 +98,19 @@ async def test_transport_keeps_frames_coalesced_in_one_message() -> None:
     # The server advanced its write counter for both frames, so the second one
     # has to come out of the buffer instead of being dropped.
     assert await transport.recv_frame() == b"two"
+
+
+async def test_transport_close_discards_queued_and_partial_frames() -> None:
+    from aiowapy.protocol.transport import WhatsAppTransport
+
+    transport = WhatsAppTransport("wss://example.invalid/ws/chat")
+    # If the parser survives close, the next socket's first byte completes the third frame.
+    partial = encode_frame(b"third")[:-1]
+    transport._socket = FakeSocket([encode_frame(b"first") + encode_frame(b"queued") + partial])
+    assert await asyncio.wait_for(transport.recv_frame(), timeout=1) == b"first"
+
+    await transport.close()
+    await transport.close()
+
+    transport._socket = FakeSocket([encode_frame(b"fresh")])
+    assert await asyncio.wait_for(transport.recv_frame(), timeout=1) == b"fresh"
