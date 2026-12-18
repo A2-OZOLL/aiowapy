@@ -108,7 +108,7 @@ The recipient JID is the phone number followed by `@s.whatsapp.net`; groups end 
 ## 4. Handle messages
 
 ```python
-from aiowapy.events import MessageEvent
+from aiowapy import MessageEvent
 from aiowapy.router import F
 
 
