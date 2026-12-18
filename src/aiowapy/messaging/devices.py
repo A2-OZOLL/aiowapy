@@ -77,7 +77,7 @@ class CachedDeviceResolver:
         entry = self._entries.get(jid)
         now = self._clock()
         if entry is not None and entry.expires_at > now:
-            return entry.devices
+            return list(entry.devices)
         devices = await self._fetcher.fetch(jid)
         self._entries[jid] = _Entry(devices=list(devices), expires_at=now + self._ttl)
         return list(devices)
