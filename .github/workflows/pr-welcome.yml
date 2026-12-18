@@ -1,0 +1,38 @@
+name: PR welcome
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  welcome:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment on pull request
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const author = context.payload.pull_request.user.login;
+            const body = `Thanks for opening this PR, @${author}! 🚀
+
+            Thanks for contributing to aiowapy. A maintainer will take a look as soon as possible.
+
+            Before review, please make sure:
+            - [ ] The relevant checks pass. For first-time contributors, a maintainer may need to approve the workflow run first.
+            - [ ] The change is focused and has a clear description. Link the issue it closes if there is one.
+            - [ ] No \`.session\` files, phone numbers, QR/pairing codes or captured account logs are included.
+
+            New to the project? Read [CONTRIBUTING.md](https://github.com/aiowapy/aiowapy/blob/main/CONTRIBUTING.md) — setup, checks and commit conventions are there.
+
+            Thanks for helping make aiowapy better! 🙌`;
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.pull_request.number,
+              body,
+            });
