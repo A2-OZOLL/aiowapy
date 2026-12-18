@@ -84,3 +84,24 @@ def test_decode_encode_roundtrip_for_device_and_lid() -> None:
         assert decoded is not None
         rebuilt = jid_encode(decoded.user, decoded.server, decoded.device, decoded.agent)
         assert rebuilt == original
+
+
+@pytest.mark.parametrize(
+    "jid",
+    [
+        "demo:abc@s.whatsapp.net",
+        "demo_abc@s.whatsapp.net",
+        "demo_1:abc@s.whatsapp.net",
+        "demo_abc:1@s.whatsapp.net",
+    ],
+)
+def test_decode_malformed_numeric_components_returns_none(jid: str) -> None:
+    assert jid_decode(jid) is None
+
+
+def test_decode_valid_agent_and_device() -> None:
+    decoded = jid_decode("123_5:3@s.whatsapp.net")
+    assert decoded is not None
+    assert decoded.agent == 5
+    assert decoded.device == 3
+    assert decoded.domain_type == 5
