@@ -6,7 +6,7 @@ If you want to try `aiowapy` without a WhatsApp account or pairing a phone, clon
 repository and run `examples/offline_demo.py` against a fresh, disposable session path:
 
 ```bash
-git clone https://github.com/Yarfer800/aiowapy
+git clone https://github.com/aiowapy/aiowapy
 cd aiowapy
 uv sync --group dev
 uv run python examples/offline_demo.py /tmp/aiowapy-demo.session

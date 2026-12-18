@@ -151,7 +151,7 @@ def build() -> None:
     draw.rounded_rectangle((left, HEIGHT - 76, right, HEIGHT - 36), radius=10, fill=ACCENT)
     draw.text(
         ((left + right) / 2, HEIGHT - 56),
-        "github.com/Yarfer800/aiowapy",
+        "github.com/aiowapy/aiowapy",
         font=FONT,
         fill=(240, 246, 252),
         anchor="mm",

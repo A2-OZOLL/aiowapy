@@ -1,12 +1,12 @@
 # aiowapy
 
-[![CI](https://github.com/Yarfer800/aiowapy/actions/workflows/ci.yml/badge.svg)](https://github.com/Yarfer800/aiowapy/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/docs-yarfer800.github.io%2Faiowapy-green)](https://yarfer800.github.io/aiowapy/)
+[![CI](https://github.com/aiowapy/aiowapy/actions/workflows/ci.yml/badge.svg)](https://github.com/aiowapy/aiowapy/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-aiowapy.github.io%2Faiowapy-green)](https://aiowapy.github.io/aiowapy/)
 [![PyPI](https://img.shields.io/pypi/v/aiowapy.svg)](https://pypi.org/project/aiowapy/)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/aiowapy/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
-[![Good first issues](https://img.shields.io/github/issues/Yarfer800/aiowapy/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
+[![Good first issues](https://img.shields.io/github/issues/aiowapy/aiowapy/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/aiowapy/aiowapy/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 An asynchronous WhatsApp Multi-Device client for Python: a native implementation of the
 protocol (Noise + Signal + WABinary), no official Cloud API involved.
@@ -26,7 +26,7 @@ The distribution is called **aiowapy**, the import is **`aiowapy`**:
 from aiowapy import Client
 ```
 
-Full documentation: **https://yarfer800.github.io/aiowapy/**
+Full documentation: **https://aiowapy.github.io/aiowapy/**
 
 <p align="center">
   <img src="docs/assets/demo.gif" alt="aiowapy: install, connect to a scripted server, receive /ping and answer pong" width="820">
@@ -177,7 +177,7 @@ on phone-number devices).
 
 ## Contributing
 
-New contributors are welcome. Start with the [contributor guide](CONTRIBUTING.md) for setup and checks, then pick a starter task from [good first issues](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [help wanted issues](https://github.com/Yarfer800/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Please comment on the issue before starting so work is not duplicated.
+New contributors are welcome. Start with the [contributor guide](CONTRIBUTING.md) for setup and checks, then pick a starter task from [good first issues](https://github.com/aiowapy/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or [help wanted issues](https://github.com/aiowapy/aiowapy/issues?q=is%3Aissue+is%3Aopen+label%3A%22help+wanted%22). Please comment on the issue before starting so work is not duplicated.
 
 ## License
 

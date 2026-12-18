@@ -6,7 +6,7 @@ are stricter than usual.
 ## Getting started
 
 ```bash
-git clone https://github.com/Yarfer800/aiowapy
+git clone https://github.com/aiowapy/aiowapy
 cd aiowapy
 uv sync --group dev
 uv run pytest

@@ -10,6 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Yarfer", email = "yarfer@rs.me" }]
+maintainers = [{ name = "aiowapy contributors" }]
 keywords = ["whatsapp", "asyncio", "async", "messaging", "bot", "signal", "noise", "whatsapp-web"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -38,11 +39,11 @@ dependencies = [
 fingerprint = ["curl-cffi>=0.17"]
 
 [project.urls]
-Homepage = "https://github.com/Yarfer800/aiowapy"
-Documentation = "https://yarfer800.github.io/aiowapy/"
-Repository = "https://github.com/Yarfer800/aiowapy"
-Issues = "https://github.com/Yarfer800/aiowapy/issues"
-Changelog = "https://github.com/Yarfer800/aiowapy/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/aiowapy/aiowapy"
+Documentation = "https://aiowapy.github.io/aiowapy/"
+Repository = "https://github.com/aiowapy/aiowapy"
+Issues = "https://github.com/aiowapy/aiowapy/issues"
+Changelog = "https://github.com/aiowapy/aiowapy/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 docs = [
