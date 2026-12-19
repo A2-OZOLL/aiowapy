@@ -118,3 +118,20 @@ def test_png_scale_must_be_positive() -> None:
     qr = encode("hello", level="M")
     with pytest.raises(ValueError):
         render_png(qr, scale=0)
+
+
+@pytest.mark.parametrize("render", [render_ascii, render_png])
+def test_negative_border_is_rejected(render) -> None:
+    with pytest.raises(ValueError, match="border"):
+        render(encode("demo"), border=-1)
+
+
+def test_zero_border_keeps_every_module() -> None:
+    qr = encode("demo")
+    lines = render_ascii(qr, border=0).splitlines()
+    assert len(lines) == qr.size
+    assert all(len(line) == qr.size * 2 for line in lines)
+
+    data = render_png(qr, scale=1, border=0)
+    assert int.from_bytes(data[16:20], "big") == qr.size
+    assert int.from_bytes(data[20:24], "big") == qr.size

@@ -25,6 +25,8 @@ def _pixel_is_dark(qr: QrCode, x: int, y: int, scale: int, border: int) -> bool:
 
 def render_ascii(qr: QrCode, *, border: int = 2, inverted: bool = False) -> str:
     """Two-character blocks keep the symbol square in monospace terminals."""
+    if border < 0:
+        raise ValueError("border must be non-negative")
     dark, light = ("██", "  ") if not inverted else ("  ", "██")
     rows: list[str] = []
     for y in range(-border, qr.size + border):
@@ -49,6 +51,8 @@ def render_png(qr: QrCode, *, scale: int = 8, border: int = 4) -> bytes:
     """8-bit grayscale PNG, one pixel per module scaled up by `scale`."""
     if scale < 1:
         raise ValueError("scale must be positive")
+    if border < 0:
+        raise ValueError("border must be non-negative")
     side = (qr.size + 2 * border) * scale
     raw = bytearray()
     for y in range(side):
