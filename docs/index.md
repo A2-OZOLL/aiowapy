@@ -32,8 +32,7 @@ stanzas and the session file are the production code.*
 ```python
 import asyncio
 
-from aiowapy import Client
-from aiowapy.events import MessageEvent
+from aiowapy import Client, MessageEvent
 from aiowapy.router import F
 
 
