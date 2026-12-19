@@ -11,6 +11,7 @@ import pytest
 from aiowapy.store import SessionStore
 
 ALICE = "491111111111.0:0@s.whatsapp.net"
+BOB = "492222222222.0:0@s.whatsapp.net"
 
 
 async def test_put_session_is_committed_before_return(tmp_path: Path) -> None:
@@ -105,4 +106,95 @@ async def test_delete_sessions_for_user_includes_primary_device(tmp_path: Path) 
         assert await store.get_session("491111111111:2@s.whatsapp.net") is None
         assert await store.get_session("491111111111:2@c.us") == b"other-domain"
     finally:
+        await store.close()
+
+
+async def test_session_lock_blocks_same_device_but_not_others(tmp_path: Path) -> None:
+    """The keyed lock serializes one device while an unrelated device gets in."""
+    store = SessionStore(tmp_path / "bot.session")
+    await store.open()
+    alice_held = asyncio.Event()
+    alice_queued = asyncio.Event()
+    alice_second = asyncio.Event()
+    bob_entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_alice() -> None:
+        async with store.session_lock(ALICE):
+            alice_held.set()
+            await release.wait()
+
+    async def use_alice_again() -> None:
+        alice_queued.set()
+        async with store.session_lock(ALICE):
+            alice_second.set()
+
+    async def use_bob() -> None:
+        async with store.session_lock(BOB):
+            bob_entered.set()
+
+    tasks: list[asyncio.Task[None]] = [asyncio.create_task(hold_alice())]
+    try:
+        await asyncio.wait_for(alice_held.wait(), 1)
+        tasks.append(asyncio.create_task(use_alice_again()))
+        await asyncio.wait_for(alice_queued.wait(), 1)
+        tasks.append(asyncio.create_task(use_bob()))
+        await asyncio.wait_for(bob_entered.wait(), 1)
+        assert not alice_second.is_set()
+        release.set()
+        await asyncio.wait_for(alice_second.wait(), 1)
+    finally:
+        release.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        await store.close()
+
+
+async def test_cancelled_waiter_does_not_block_later_holder(tmp_path: Path) -> None:
+    """Cancelling a queued device operation must not wedge the lock for later callers."""
+    store = SessionStore(tmp_path / "bot.session")
+    await store.open()
+    alice_held = asyncio.Event()
+    waiter_queued = asyncio.Event()
+    waiter_entered = asyncio.Event()
+    later_queued = asyncio.Event()
+    later_entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold_alice() -> None:
+        async with store.session_lock(ALICE):
+            alice_held.set()
+            await release.wait()
+
+    async def cancelled_waiter() -> None:
+        waiter_queued.set()
+        async with store.session_lock(ALICE):
+            waiter_entered.set()
+
+    async def later_alice() -> None:
+        later_queued.set()
+        async with store.session_lock(ALICE):
+            later_entered.set()
+
+    tasks: list[asyncio.Task[None]] = [asyncio.create_task(hold_alice())]
+    try:
+        await asyncio.wait_for(alice_held.wait(), 1)
+        waiting = asyncio.create_task(cancelled_waiter())
+        tasks.append(waiting)
+        await asyncio.wait_for(waiter_queued.wait(), 1)
+        waiting.cancel()
+        await asyncio.gather(waiting, return_exceptions=True)
+        assert waiting.cancelled()
+        assert not waiter_entered.is_set()
+
+        tasks.append(asyncio.create_task(later_alice()))
+        await asyncio.wait_for(later_queued.wait(), 1)
+        release.set()
+        await asyncio.wait_for(later_entered.wait(), 1)
+    finally:
+        release.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await store.close()

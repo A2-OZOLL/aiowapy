@@ -39,8 +39,7 @@ Full documentation: **https://aiowapy.github.io/aiowapy/**
 ```python
 import asyncio
 
-from aiowapy import Client
-from aiowapy.events import MessageEvent
+from aiowapy import Client, MessageEvent
 from aiowapy.router import F
 
 
@@ -118,7 +117,8 @@ async def on_image(event: MessageEvent) -> None:
 
 Events: `MessageEvent`, `ReactionEvent`, `EditEvent`, `RevokeEvent`, `HistorySyncEvent`,
 `ReceiptEvent`, `PresenceEvent`, `ChatStateEvent`, `ConnectedEvent`,
-`DisconnectedEvent`, `NotificationEvent`.
+`DisconnectedEvent`, `NotificationEvent`. All of them are importable from the package
+root, e.g. `from aiowapy import MessageEvent`.
 
 Presence and typing:
 

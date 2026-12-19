@@ -6,7 +6,7 @@ be sync or async; a failing handler is logged and does not stop the others.
 ## Events
 
 ```python
-from aiowapy.events import (
+from aiowapy import (
     ChatStateEvent,
     ConnectedEvent,
     DisconnectedEvent,
