@@ -22,6 +22,7 @@ from aiowapy.crypto.session import (
     prekey_message,
     responder_session,
     serialize,
+    signal_key,
 )
 from aiowapy.crypto.session import decrypt as signal_decrypt
 from aiowapy.crypto.session import encrypt as signal_encrypt
@@ -162,13 +163,17 @@ class StoreSignalSessionsWithDecrypt(StoreSignalSessions):
                     f"unknown signed prekey {wrapped.signed_pre_key_id} (have {signed.key_id})"
                 )
 
-            # A retransmitted pkmsg has the same X3DH base key. Reuse its session;
-            # the one-time prekey was already consumed by the first delivery.
+            # Several distinct messages can carry the same prekey envelope
+            # before the peer receives our first reply.
             stored = await self._store.get_session(device_jid)
             received_state: SessionState | None = (
                 deserialize(stored) if stored is not None else None
             )
-            if received_state is not None and received_state.remote_ephemeral == wrapped.base_key:
+            if (
+                received_state is not None
+                and received_state.remote_base_key == signal_key(wrapped.base_key)
+                and received_state.remote_identity == signal_key(wrapped.identity_key)
+            ):
                 plaintext = signal_decrypt(received_state, wrapped.message)
                 await self._store.put_session(device_jid, serialize(received_state))
                 return plaintext

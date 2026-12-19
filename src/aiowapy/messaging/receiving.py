@@ -5,6 +5,7 @@ from typing import Protocol
 
 from aiowapy.errors import WapyError
 from aiowapy.messaging.signals import SignalSessions
+from aiowapy.pb import ProtobufError
 from aiowapy.protocol.media import MediaInfo
 from aiowapy.protocol.messages import IncomingMessage, ParsedMessage, parse_incoming, parse_message
 from aiowapy.protocol.wabinary import Node
@@ -46,6 +47,20 @@ class ReceivedMessage:
     push_name: str | None = None
 
 
+def _parse_device_message(payload: bytes) -> ParsedMessage:
+    # Direct messages may include repeated padding bytes after the protobuf.
+    # Parse first so an unpadded message ending in the same bytes stays intact.
+    try:
+        return parse_message(payload)
+    except ProtobufError:
+        size = payload[-1] if payload else 0
+        if not 1 <= size <= 16 or size >= len(payload):
+            raise
+        if not payload.endswith(bytes([size]) * size):
+            raise
+        return parse_message(payload[:-size])
+
+
 class MessageReceiver:
     def __init__(self, sessions: SignalSessions, groups: GroupSessions | None = None) -> None:
         self._sessions = sessions
@@ -67,7 +82,7 @@ class MessageReceiver:
             except Exception:
                 failures.append(device.device_jid)
                 continue
-            parsed = parse_message(plaintext)
+            parsed = _parse_device_message(plaintext)
             if parsed.sender_key_distribution:
                 # The sender key attached to a group message: store it, then decrypt
                 # the group ciphertext below instead of returning this envelope.

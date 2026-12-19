@@ -107,9 +107,8 @@ def content_mac(operation: str, content: bytes, key_id: bytes, key: bytes) -> by
     """Value MAC: SHA-512 HMAC over the operation, key id and ciphertext."""
     if operation not in OPERATION_CODES:
         raise AppStateError(f"unknown mutation operation: {operation!r}")
-    data = (
-        bytes((OPERATION_CODES[operation] + 1,)) + key_id + content + len(key_id).to_bytes(8, "big")
-    )
+    prefix = bytes((OPERATION_CODES[operation] + 1,)) + key_id
+    data = prefix + content + len(prefix).to_bytes(8, "big")
     digest = hmac.new(key, data, hashlib.sha512).digest()
     return digest[:VALUE_MAC_LEN]
 
@@ -285,9 +284,8 @@ class ParsedPatch:
 
     @property
     def value_macs(self) -> list[bytes]:
-        return [
-            mutation.value_mac for mutation in self.mutations if mutation.operation == MUTATION_SET
-        ]
+        # The patch authenticates every record in wire order, including removals.
+        return [mutation.value_mac for mutation in self.mutations]
 
 
 @dataclass(frozen=True, slots=True)

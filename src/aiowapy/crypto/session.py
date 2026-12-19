@@ -112,6 +112,8 @@ class SessionState:
     previous_counter: int = 0
     chains: dict[bytes, Chain] = field(default_factory=dict)
     pending_pre_key: PendingPreKey | None = None
+    # Unlike remote_ephemeral, the initiator's base key never changes on ratchet steps.
+    remote_base_key: bytes | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -122,6 +124,9 @@ class SessionState:
             "our_ephemeral_public": base64.b64encode(self.our_ephemeral.public).decode(),
             "remote_ephemeral": base64.b64encode(self.remote_ephemeral).decode()
             if self.remote_ephemeral
+            else None,
+            "remote_base_key": base64.b64encode(self.remote_base_key).decode()
+            if self.remote_base_key
             else None,
             "previous_counter": self.previous_counter,
             "chains": {
@@ -172,6 +177,7 @@ class SessionState:
                 },
             )
         remote = data.get("remote_ephemeral")
+        base_key = data.get("remote_base_key")
         return cls(
             local_identity=blob(data["local_identity"]),
             remote_identity=blob(data["remote_identity"]),
@@ -181,6 +187,7 @@ class SessionState:
                 public=blob(data["our_ephemeral_public"]),
             ),
             remote_ephemeral=blob(remote) if remote else None,
+            remote_base_key=blob(base_key) if base_key else None,
             previous_counter=int(data.get("previous_counter", 0)),
             chains=chains,
             pending_pre_key=pending,
@@ -269,6 +276,7 @@ def responder_session(
         root_key=expanded[:32],
         our_ephemeral=our_signed_pre_key,
         remote_ephemeral=_raw(their_base_key),
+        remote_base_key=signal_key(their_base_key),
         chains={},
     )
 

@@ -303,6 +303,50 @@ async def connected_client(
     return client, server, Credentials(credentials, generate_keypair(), one_time)
 
 
+async def test_login_queries_preserve_early_nodes(tmp_path: Path) -> None:
+    server = FakeServer()
+    path = tmp_path / "bot.session"
+    await seeded_store(path, generate_credentials())
+    seen: list[str] = []
+
+    class RecordingClient(Client):
+        async def _handle_node(self, node: Node) -> None:
+            seen.append(node.tag)
+
+    client = RecordingClient(path, transport_factory=lambda: server)
+    server.push(Node(tag="success", attrs={"jid": ME, "lid": None}))
+    for tag in ("ib", "notification", "message"):
+        server.push(Node(tag=tag, attrs={}))
+    try:
+        await asyncio.wait_for(client.connect(), timeout=5)
+        await asyncio.sleep(0)
+        assert seen == ["ib", "notification", "message"]
+    finally:
+        await client.close()
+
+
+async def test_peer_history_receipts(tmp_path: Path, monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from aiowapy.messaging.receiving import MessageReceiver, ReceivedMessage
+    from aiowapy.protocol.messages import ParsedMessage, ParsedProtocol
+
+    client, server, _ = await connected_client(tmp_path, auto_receipts=False)
+    try:
+        parsed = ParsedMessage(protocol=ParsedProtocol("history_sync", "", raw=b"test"))
+        received = ReceivedMessage(ME, ME, "sync-id", ME, None, False, parsed=parsed)
+        monkeypatch.setattr(MessageReceiver, "receive", AsyncMock(return_value=received))
+        monkeypatch.setattr(client, "_store_history", AsyncMock())
+        node = Node(tag="message", attrs={"id": "sync-id", "from": ME, "category": "peer"})
+        await client._handle_message(node)
+        receipts = server.nodes("receipt")
+        assert [r.attrs["type"] for r in receipts] == ["hist_sync", "peer_msg"]
+        assert all(r.attrs["to"] == "491111111111@s.whatsapp.net" for r in receipts)
+        assert all(r.attrs["id"] == "sync-id" for r in receipts)
+    finally:
+        await client.close()
+
+
 async def test_connect_announces_presence(tmp_path: Path) -> None:
     client, server, _credentials = await connected_client(tmp_path)
     try:
