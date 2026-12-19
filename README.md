@@ -14,6 +14,8 @@ protocol (Noise + Signal + WABinary), no official Cloud API involved.
 > ⚠️ **Unofficial client.** Using it violates WhatsApp's Terms of Service and the number
 > may be banned. Use a test number and proceed at your own risk.
 
+**Telegram:** [Channel — releases and news](https://t.me/aiowapy) · [Community chat — questions and discussions](https://t.me/aiowapy_chat)
+
 ## Installation
 
 ```bash

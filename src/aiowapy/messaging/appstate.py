@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import logging
 import secrets
 import time
 from collections.abc import Callable
@@ -43,8 +42,6 @@ from aiowapy.protocol.appstate import (
 )
 from aiowapy.protocol.stream import child
 from aiowapy.store import SessionStore
-
-logger = logging.getLogger("aiowapy")
 
 
 class AppStateSyncError(WapyError):
@@ -97,13 +94,16 @@ class AppStateSync:
             self._verify_patch(name, patch, keys)
             removed: list[bytes] = []
             added: list[bytes] = []
+            mutations = []
             for raw in patch.mutations:
+                record_keys = (
+                    keys if raw.key_id == patch.key_id else await self._keys_for(raw.key_id)
+                )
                 try:
-                    mutation = decode_mutation(raw, keys)
+                    mutations.append(decode_mutation(raw, record_keys))
                 except AppStateError as exc:
-                    logger.warning("skipping a mutation in %s: %s", name, exc)
-                    skipped += 1
-                    continue
+                    raise AppStateSyncError(f"invalid mutation in {name}") from exc
+            for mutation in mutations:
                 if mutation.is_remove:
                     previous = await self._store.delete_app_state(name, _index(mutation))
                     if previous is not None:
@@ -131,7 +131,19 @@ class AppStateSync:
         )
 
     async def sync_all(self) -> list[SyncedCollection]:
-        return [await self.sync(name) for name in ALL_COLLECTIONS]
+        results = []
+        for name in ALL_COLLECTIONS:
+            page = await self.sync(name)
+            applied, skipped = page.applied, page.skipped
+            while page.has_more:
+                previous = page.version
+                page = await self.sync(name)
+                if page.has_more and page.version <= previous:
+                    raise AppStateSyncError(f"sync stalled for {name}")
+                applied += page.applied
+                skipped += page.skipped
+            results.append(SyncedCollection(name, page.version, applied, skipped, False))
+        return results
 
     async def entries(self, name: str) -> list[tuple[str, bytes, int]]:
         """The local copy: (index json, SyncActionValue bytes, timestamp)."""

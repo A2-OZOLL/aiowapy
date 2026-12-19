@@ -13,6 +13,7 @@ from aiowapy.protocol.appstate import (
     REGULAR_LOW,
     AppStateError,
     build_patch,
+    content_mac,
     decode_mutation,
     encode_mutation,
     expand_keys,
@@ -74,6 +75,13 @@ def test_mutation_remove_roundtrip() -> None:
     assert decoded.index == ("contact", CHAT)
 
 
+def test_value_mac_counts_operation_in_prefix_length() -> None:
+    # whatsmeow appstate/hash.go: generateContentMAC, three-byte key ID.
+    wire = b"\x01abcdata" + (4).to_bytes(8, "big")
+    expected = hmac.digest(b"test", wire, "sha512")[:32]
+    assert content_mac(MUTATION_SET, b"data", b"abc", b"test") == expected
+
+
 def test_tampered_value_is_rejected() -> None:
     encoded = bytearray(
         encode_mutation(MUTATION_SET, ("mute", CHAT), KEY_ID, keys(), value=b"\x08\x01")
@@ -104,6 +112,17 @@ def test_lthash_add_then_subtract_returns_the_original() -> None:
     assert added != base
     restored = lthash_subtract_then_add(added, subtract=[mac_a, mac_b])
     assert restored == base
+
+
+def test_patch_preserves_all_mutation_macs_in_wire_order() -> None:
+    mutations = [
+        encode_mutation(op, ("contact", CHAT), KEY_ID, keys(), version=1)
+        for op in (MUTATION_SET, MUTATION_REMOVE, MUTATION_SET)
+    ]
+    raw = build_patch(
+        mutations, snapshot_mac_value=b"s" * 32, key_id=KEY_ID, patch_mac_value=b"m" * 32, version=1
+    )
+    assert parse_patch(raw).value_macs == [parse_mutation(item).value_mac for item in mutations]
 
 
 def test_patch_roundtrip_and_mac() -> None:
@@ -208,6 +227,49 @@ async def seeded_store(tmp_path) -> SessionStore:
     await store.open()
     await store.put_app_state_key(KEY_ID, KEY_DATA)
     return store
+
+
+async def test_sync_does_not_checkpoint_invalid_mutation(tmp_path, monkeypatch) -> None:
+    from aiowapy.messaging import appstate
+
+    def reject(*args):
+        raise appstate.AppStateError("invalid mutation")
+
+    monkeypatch.setattr(appstate, "decode_mutation", reject)
+    store = await seeded_store(tmp_path)
+    try:
+        raw, _ = build_server_patch(REGULAR_HIGH, 3)
+        querier = FakeQuerier(patch_node(name=REGULAR_HIGH, patch_bytes=raw, version=3))
+        with pytest.raises(AppStateSyncError):
+            await AppStateSync(querier, store).sync(REGULAR_HIGH)
+        assert await store.get_app_state_version(REGULAR_HIGH) is None
+    finally:
+        await store.close()
+
+
+async def test_sync_all_drains_pages(tmp_path, monkeypatch) -> None:
+    from aiowapy.messaging import appstate
+
+    monkeypatch.setattr(appstate, "ALL_COLLECTIONS", (REGULAR_HIGH,))
+    store = await seeded_store(tmp_path)
+    try:
+        raw, _ = build_server_patch(REGULAR_HIGH, 1)
+        querier = FakeQuerier(patch_node(name=REGULAR_HIGH, patch_bytes=raw, version=1))
+        sync = AppStateSync(querier, store)
+        pages = iter(
+            [
+                appstate.SyncedCollection(REGULAR_HIGH, 1, 2, 0, True),
+                appstate.SyncedCollection(REGULAR_HIGH, 2, 3, 1, False),
+            ]
+        )
+
+        async def fetch(name):
+            return next(pages)
+
+        monkeypatch.setattr(sync, "sync", fetch)
+        assert await sync.sync_all() == [appstate.SyncedCollection(REGULAR_HIGH, 2, 5, 1, False)]
+    finally:
+        await store.close()
 
 
 async def test_sync_applies_patches(tmp_path) -> None:

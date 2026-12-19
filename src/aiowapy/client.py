@@ -304,6 +304,7 @@ class Client:
                     version=self._version,
                     store=self._store,
                     on_connected=self._serve_connected,
+                    on_pending_node=self._enqueue,
                     reauthenticate=False,
                     auth_retries=self._auth_retries,
                     restart_delay=self._restart_delay,
@@ -967,6 +968,19 @@ class Client:
         elif node.tag == "iq" and node.attrs.get("type") == "set":
             await self._ack_request(node)
 
+    async def _ack_sync_message(self, node: Node, *, history: bool = False) -> None:
+        # These acknowledge device sync, not delivery or reading a chat message.
+        message_id = node.attrs.get("id")
+        if not message_id or self.info is None or node.attrs.get("category") != "peer":
+            return
+        user = self.info.jid.split("@", 1)[0].split(":", 1)[0]
+        if not user:
+            return
+        kinds = ("hist_sync", "peer_msg") if history else ("peer_msg",)
+        for kind in kinds:
+            attrs = {"id": message_id, "type": kind, "to": f"{user}@s.whatsapp.net"}
+            await self._require_stream().send(Node(tag="receipt", attrs=attrs))
+
     async def _handle_message(self, node: Node) -> None:
         receiver = self._receiver
         if receiver is None:  # pragma: no cover - guarded by the connection
@@ -982,6 +996,7 @@ class Client:
 
         if received.parsed is not None and received.parsed.app_state_keys:
             await self._accept_app_state_keys(received.parsed.app_state_keys)
+            await self._ack_sync_message(node)
             return
 
         if (
@@ -997,6 +1012,10 @@ class Client:
             return
         if received.parsed is not None and received.parsed.protocol is not None:
             await self._handle_protocol_event(received)
+            protocol = received.parsed.protocol
+            await self._ack_sync_message(
+                node, history=protocol.kind == "history_sync" and bool(protocol.raw)
+            )
             return
 
         await self._record_incoming(received)

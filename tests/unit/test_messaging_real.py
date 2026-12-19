@@ -418,6 +418,28 @@ async def test_decrypt_prekey_message_and_then_normal_one(tmp_path) -> None:
         await store.close()
 
 
+async def test_distinct_prekey_messages_reuse_persisted_session(tmp_path) -> None:
+    from aiowapy.crypto.session import SessionError, encrypt, prekey_message
+    from aiowapy.messaging.real import StoreSignalSessionsWithDecrypt
+
+    ours, store, _, peer = await _pair_with_peer(tmp_path)
+    try:
+        first = prekey_message(peer, encrypt(peer, b"one"), registration_id=99)
+        second = prekey_message(peer, encrypt(peer, b"two"), registration_id=99)
+        receiver = StoreSignalSessionsWithDecrypt(store, ours)
+        assert await receiver.decrypt(PEER_DEVICE, first, prekey=True) == b"one"
+        assert await store.get_prekey(5) is None
+
+        receiver = StoreSignalSessionsWithDecrypt(store, ours)
+        assert await receiver.decrypt(PEER_DEVICE, second, prekey=True) == b"two"
+        with pytest.raises(SessionError, match="message key already used"):
+            await receiver.decrypt(PEER_DEVICE, first, prekey=True)
+        third = encrypt(peer, b"three")
+        assert await receiver.decrypt(PEER_DEVICE, third, prekey=False) == b"three"
+    finally:
+        await store.close()
+
+
 async def test_decrypt_consumes_the_one_time_prekey(tmp_path) -> None:
     from aiowapy.crypto.session import encrypt as signal_encrypt
     from aiowapy.crypto.session import prekey_message
@@ -460,7 +482,8 @@ class FakeSessionsForReceive:
         return self.plaintext
 
 
-async def test_receiver_extracts_text() -> None:
+@pytest.mark.parametrize("padding", [b"", b"\x01", b"\x05" * 5, b"\x10" * 16])
+async def test_receiver_extracts_text(padding: bytes) -> None:
     from aiowapy.messaging.receiving import MessageReceiver
     from aiowapy.protocol.messages import EncryptedDevice, build_message_node, encode_text
 
@@ -472,7 +495,7 @@ async def test_receiver_extracts_text() -> None:
     node.attrs["from"] = "peer@s.whatsapp.net"
     node.attrs.pop("to", None)
 
-    receiver = MessageReceiver(FakeSessionsForReceive(encode_text("hi there")))
+    receiver = MessageReceiver(FakeSessionsForReceive(encode_text("hi there") + padding))
     received = await receiver.receive(node)
 
     assert received.text == "hi there"

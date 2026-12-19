@@ -1,6 +1,8 @@
-name: PR welcome
+name: PR and issue welcome
 
 on:
+  issues:
+    types: [opened]
   pull_request_target:
     types: [opened]
 
@@ -12,12 +14,13 @@ jobs:
   welcome:
     runs-on: ubuntu-latest
     steps:
-      - name: Comment on pull request
+      - name: Comment on pull request or issue
         uses: actions/github-script@v7
         with:
           script: |
-            const author = context.payload.pull_request.user.login;
-            const body = `Thanks for opening this PR, @${author}! 🚀
+            const { pull_request: pr, issue } = context.payload;
+            const author = (pr ?? issue).user.login;
+            const welcome = pr ? `Thanks for opening this PR, @${author}! 🚀
 
             Thanks for contributing to aiowapy. A maintainer will take a look as soon as possible.
 
@@ -28,11 +31,21 @@ jobs:
 
             New to the project? Read [CONTRIBUTING.md](https://github.com/aiowapy/aiowapy/blob/main/CONTRIBUTING.md) — setup, checks and commit conventions are there.
 
-            Thanks for helping make aiowapy better! 🙌`;
+            Thanks for helping make aiowapy better! 🙌` : `Thanks for opening this issue, @${author}!
+
+            Please remove any phone numbers, session files, pairing codes or other private data before sharing logs.`;
+
+            const body = `${welcome}
+
+            ### 💬 Join our Telegram community!
+
+            We now have a channel and a community chat:
+            - 📢 [@aiowapy](https://t.me/aiowapy) — releases, news and updates.
+            - 💬 [@aiowapy_chat](https://t.me/aiowapy_chat) — questions, discussions and community support.`;
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              issue_number: context.payload.pull_request.number,
+              issue_number: (pr ?? issue).number,
               body,
             });

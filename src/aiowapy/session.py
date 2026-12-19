@@ -185,6 +185,7 @@ class ClientSession:
         max_attempts: int = 4,
         store: SessionStore | None = None,
         on_connected: Callable[[Transport, SessionState], Awaitable[None]] | None = None,
+        on_pending_node: Callable[[Node], None] | None = None,
         reauthenticate: bool = True,
         auth_retries: int = 3,
         restart_delay: float = RESTART_DELAY,
@@ -199,6 +200,7 @@ class ClientSession:
         self._max_attempts = max_attempts
         self._store = store
         self._on_connected = on_connected
+        self._on_pending_node = on_pending_node
         self._reauthenticate = reauthenticate
         self._auth_retries = auth_retries
         self._restart_delay = restart_delay
@@ -693,8 +695,14 @@ class ClientSession:
                 raise SessionError(f"no response to {node.attrs.get('xmlns')} query")
             frame = await asyncio.wait_for(transport.recv_encrypted(), timeout=remaining)
             response = decode_node(frame)
+            if self._observer is not None:
+                self._observer(response)
             if response.tag == "iq" and response.attrs.get("id") == message_id:
                 return response
+            # Offline traffic can arrive before the login IQs finish. The client
+            # drains its queue only after the receiver and stores are ready.
+            if self._on_pending_node is not None:
+                self._on_pending_node(response)
 
     async def _store_me(self, store: SessionStore, state: SessionState) -> None:
         if not state.jid:
