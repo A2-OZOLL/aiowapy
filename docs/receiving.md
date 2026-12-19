@@ -61,6 +61,32 @@ async def long_text(event: MessageEvent) -> None: ...
 Available: `F.text` (`.contains`, `.startswith`, `.endswith`, `.equals`), `F.chat`,
 `F.sender`, `F.message_id`, `F.from_me`, `F.media(type)`, `F.custom(predicate)`.
 
+## Offline routing
+
+Try the [standalone offline example][offline-routing].
+
+[offline-routing]: https://github.com/aiowapy/aiowapy/blob/main/examples/offline_routing.py
+
+After installing dependencies with `uv sync`, from the repository root run:
+
+```bash
+uv run --offline --no-sync python examples/offline_routing.py
+```
+
+Expected output:
+
+```text
+on_ping: ping
+'ping': 1 handler(s)
+'hello': 0 handler(s)
+```
+
+`ping` invokes `on_ping` while `hello` matches no handler. The example uses synthetic
+events and needs no connected client, credentials or session file.
+
+The `uv` flags avoid dependency downloads and environment synchronization; they do
+not provide OS-level network isolation.
+
 ## Reading a message
 
 ```python
