@@ -54,14 +54,14 @@ PEER = "492222222222@s.whatsapp.net"
 PEER_DEVICE = "492222222222:1@s.whatsapp.net"
 
 
-def group_node() -> Node:
+def group_node(subject: str = "Team") -> Node:
     return Node(
         tag="iq",
         attrs={"type": "result"},
         content=[
             Node(
                 tag="group",
-                attrs={"id": GROUP.split("@")[0], "subject": "Team", "size": "3", "creator": PEER},
+                attrs={"id": GROUP.split("@")[0], "subject": subject, "size": "3", "creator": PEER},
                 content=[
                     Node(tag="participant", attrs={"jid": PEER, "type": ADMIN}),
                     Node(tag="participant", attrs={"jid": OWN, "type": SUPERADMIN}),
@@ -379,6 +379,36 @@ async def test_group_service_caches_group_info(tmp_path) -> None:
         assert len(calls) == 1
         service.invalidate(GROUP)
         await service.info(GROUP)
+        assert len(calls) == 2
+    finally:
+        await store.close()
+
+
+async def test_group_service_cache_expires_at_ttl(tmp_path) -> None:
+    store = SessionStore(tmp_path / "bot.session")
+    await store.open()
+    try:
+        now = 100.0
+        calls: list[Node] = []
+
+        class Querier:
+            async def query(self, node: Node, *, timeout: float | None = None) -> Node:
+                calls.append(node)
+                return group_node(subject=f"Team {len(calls)}")
+
+        service = GroupService(Querier(), store, ttl=10, clock=lambda: now, id_factory=lambda: "id")
+        first = await service.info(GROUP)
+        assert first.subject == "Team 1"
+        now = 109.999
+        assert await service.info(GROUP) == first
+        assert len(calls) == 1
+
+        now = 110.0
+        refreshed = await service.info(GROUP)
+        assert refreshed.subject == "Team 2"
+        assert len(calls) == 2
+        now = 119.999
+        assert await service.info(GROUP) == refreshed
         assert len(calls) == 2
     finally:
         await store.close()
