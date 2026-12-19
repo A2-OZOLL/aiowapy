@@ -1,0 +1,66 @@
+name: Bug report
+description: Report a bug with a minimal reproduction using invented data.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## Protect your account data before sharing
+
+        Use a minimal synthetic reproduction with invented data only.
+        Do not include QR codes or pairing codes, session files, phone numbers,
+        packet captures (including HAR or PCAP files), credentials, or real account logs.
+        Describe the problem without uploading private diagnostic material.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I am using invented data and have excluded codes, session files, phone numbers, captures and real account logs.
+          required: true
+  - type: input
+    id: aiowapy_version
+    attributes:
+      label: aiowapy version
+      description: The installed package version or commit, without account information.
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: python_version
+    attributes:
+      label: Python version
+      description: The Python version used for the reproduction.
+      placeholder: "3.13"
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system and version; omit usernames and machine identifiers.
+      placeholder: "Windows 11 or a Linux distribution and version"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal synthetic reproduction
+      description: Small runnable steps or code using invented events and identifiers, not a live account or private logs.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Describe the result expected from the fictional reproduction.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe the observed behavior using invented data. Do not paste real account logs or captures.
+    validations:
+      required: true
