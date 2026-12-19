@@ -39,6 +39,25 @@ What happens under the hood:
 4. The encrypted blob is POSTed to a media host obtained from `<iq xmlns="w:m">`.
 5. The message contains url, direct path, media key, hashes and size.
 
+### Audio file vs. voice note
+
+`send_audio` toggles between a regular audio attachment (`voice_note=False`, the default)
+and a push-to-talk voice note (`voice_note=True`):
+
+```python
+# Regular audio file (media type MEDIA_AUDIO, default MIME "audio/ogg")
+await client.send_audio(chat, mp3_bytes, voice_note=False, mime_type="audio/mpeg", seconds=42)
+
+# Push-to-talk voice note (media type MEDIA_PTT, default MIME "audio/ogg; codecs=opus")
+await client.send_audio(chat, ogg_opus_bytes, voice_note=True, seconds=8)
+```
+
+`aiowapy` does **not** transcode or inspect the audio bytes you pass — `voice_note` only selects
+whether the upload is labeled as `MEDIA_AUDIO` or `MEDIA_PTT`, and `mime_type` overrides the
+default MIME string (`"audio/ogg"` when `voice_note=False`, `"audio/ogg; codecs=opus"` when
+`voice_note=True`). Always match `mime_type` to the format of your `data` bytes (for example
+`"audio/mpeg"` for MP3), and pass `seconds` explicitly when you want duration metadata attached.
+
 ## Receiving
 
 Incoming attachments arrive as metadata in the `MessageEvent`; the bytes are downloaded

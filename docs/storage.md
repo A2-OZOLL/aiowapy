@@ -45,12 +45,36 @@ if history:
 one = await client.get_message(chat_jid, message_id)
 ```
 
-A stored message carries the full attachment description, so downloading works months
-later:
+A stored message holds only the **attachment metadata** (`url`, `direct_path`, `media_key`,
+hashes and size) in `*.session` — never the decrypted file bytes. Calling
+`download_stored` still needs an active client connection and fetches the encrypted blob
+from the remote media host, so expired or unavailable blobs can fail.
+
+When handling stored attachments, guard for missing rows, text-only messages (`message.media is None`),
+and failed remote downloads:
 
 ```python
-data = await client.download_stored(message)
+from aiowapy import ClientError, WapyError
+
+message = await client.get_message(chat_jid, message_id)
+if message is None:
+    print("message not found in local session")
+elif message.media is None:
+    print("message is text-only (no attachment)")
+else:
+    try:
+        data = await client.download_stored(message)
+    except (ClientError, WapyError) as exc:
+        print(f"could not fetch stored attachment for {message.message_id}: {exc}")
+    else:
+        # Persist `data` yourself if you need long-term offline access
+        ...
 ```
+
+If you need guaranteed long-term offline access to files, save the decrypted `data` bytes
+to your own object store or disk right after receiving the attachment instead of relying
+on re-downloading later (see [Media](media.md)). Avoid logging sensitive fields from
+`message.media` such as `media_key`, `url`, `direct_path`, or file hashes.
 
 You can write rows yourself — useful for importing an export or seeding a bot:
 
