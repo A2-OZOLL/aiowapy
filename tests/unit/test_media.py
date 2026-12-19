@@ -11,6 +11,8 @@ from aiowapy.messaging.media import MediaStorage, MediaTransferError
 from aiowapy.protocol.media import (
     MEDIA_DOCUMENT,
     MEDIA_IMAGE,
+    MEDIA_STICKER,
+    MEDIA_VIDEO,
     MediaConnection,
     MediaError,
     MediaInfo,
@@ -353,3 +355,123 @@ async def test_download_requires_key_material() -> None:
     storage = MediaStorage(FakeQuerier(), FakeTransport())
     with pytest.raises(MediaTransferError):
         await storage.download(sample_info(media_key=b"", file_enc_sha256=b""))
+
+
+def test_video_message_roundtrip() -> None:
+    info = sample_info(
+        media_type=MEDIA_VIDEO,
+        mime_type="video/mp4",
+        seconds=30,
+        width=1920,
+        height=1080,
+        caption="holiday clip",
+    )
+    parsed = parse_message(encode_media(info))
+    assert parsed.media is not None
+    media = parsed.media
+    assert media.media_type == "video"
+    assert media.url == info.url
+    assert media.mime_type == "video/mp4"
+    assert media.seconds == 30
+    assert media.width == 1920
+    assert media.height == 1080
+    assert media.caption == "holiday clip"
+    assert media.media_key == info.media_key
+    assert media.file_sha256 == info.file_sha256
+    assert media.file_enc_sha256 == info.file_enc_sha256
+    assert media.direct_path == info.direct_path
+
+
+def test_video_message_roundtrip_without_caption() -> None:
+    info = sample_info(
+        media_type=MEDIA_VIDEO,
+        mime_type="video/quicktime",
+        seconds=15,
+        width=1280,
+        height=720,
+        caption=None,
+    )
+    parsed = parse_message(encode_media(info))
+    assert parsed.media is not None
+    media = parsed.media
+    assert media.media_type == "video"
+    assert media.mime_type == "video/quicktime"
+    assert media.seconds == 15
+    assert media.width == 1280
+    assert media.height == 720
+    assert media.caption is None
+    assert media.media_key == info.media_key
+    assert media.file_sha256 == info.file_sha256
+
+
+def test_sticker_message_roundtrip() -> None:
+    info = sample_info(
+        media_type=MEDIA_STICKER,
+        mime_type="image/webp",
+        width=512,
+        height=512,
+    )
+    parsed = parse_message(encode_media(info))
+    assert parsed.media is not None
+    media = parsed.media
+    assert media.media_type == "sticker"
+    assert media.url == info.url
+    assert media.mime_type == "image/webp"
+    assert media.width == 512
+    assert media.height == 512
+    assert media.media_key == info.media_key
+    assert media.file_sha256 == info.file_sha256
+    assert media.file_enc_sha256 == info.file_enc_sha256
+    assert media.direct_path == info.direct_path
+
+
+def test_sticker_message_roundtrip_with_dimensions() -> None:
+    info = sample_info(
+        media_type=MEDIA_STICKER,
+        mime_type="image/webp",
+        width=300,
+        height=200,
+        file_length=10240,
+    )
+    parsed = parse_message(encode_media(info))
+    assert parsed.media is not None
+    media = parsed.media
+    assert media.media_type == "sticker"
+    assert media.width == 300
+    assert media.height == 200
+    assert media.file_length == 10240
+    assert media.media_key == info.media_key
+    assert media.file_sha256 == info.file_sha256
+    assert media.file_enc_sha256 == info.file_enc_sha256
+
+
+def test_video_and_sticker_key_hash_roundtrip() -> None:
+    video_info = sample_info(
+        media_type=MEDIA_VIDEO,
+        mime_type="video/mp4",
+        seconds=10,
+        width=640,
+        height=480,
+        media_key=b"v" * 32,
+        file_sha256=b"vs" * 16,
+        file_enc_sha256=b"ve" * 16,
+    )
+    sticker_info = sample_info(
+        media_type=MEDIA_STICKER,
+        mime_type="image/webp",
+        width=256,
+        height=256,
+        media_key=b"s" * 32,
+        file_sha256=b"ss" * 16,
+        file_enc_sha256=b"se" * 16,
+    )
+    video_parsed = parse_message(encode_media(video_info))
+    sticker_parsed = parse_message(encode_media(sticker_info))
+    assert video_parsed.media is not None
+    assert sticker_parsed.media is not None
+    assert video_parsed.media.media_key == b"v" * 32
+    assert video_parsed.media.file_sha256 == b"vs" * 16
+    assert video_parsed.media.file_enc_sha256 == b"ve" * 16
+    assert sticker_parsed.media.media_key == b"s" * 32
+    assert sticker_parsed.media.file_sha256 == b"ss" * 16
+    assert sticker_parsed.media.file_enc_sha256 == b"se" * 16
